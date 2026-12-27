@@ -1,9 +1,11 @@
 name: Mac 用のビルド
 on: { push: { branches: [main, master] }, workflow_dispatch: {} }
 permissions: { contents: read }
+concurrency: { group: mac, cancel-in-progress: true }
 jobs:
   mac:
-    runs-on: macos-latest
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-15] } }   # 混雑に備えて 2 種類の Mac で作る
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: apple/fetch.sh
@@ -28,4 +30,4 @@ jobs:
       - run: cd dist/mac && ditto -c -k --keepParent Sitar.app Sitar-app.zip && ditto -c -k --keepParent Sitar.vst3 Sitar-vst3.zip && ditto -c -k --keepParent Sitar.component Sitar-au.zip
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: Sitar-Mac, path: "dist/mac/*.zip\nout/mac.png", if-no-files-found: warn }
+        with: { name: "Sitar-Mac-${{ matrix.os }}", path: "dist/mac/*.zip\nout/mac.png", if-no-files-found: warn }
