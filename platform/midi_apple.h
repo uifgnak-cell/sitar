@@ -1,4 +1,4 @@
-// CoreMIDI (macOS / iOS)。他のアプリからは「Sitar」という仮想ポートに見える
+// CoreMIDI (macOS)。他のアプリからは「Sitar」という仮想ポートに見える
 #pragma once
 #import <Foundation/Foundation.h>
 #import <CoreMIDI/CoreMIDI.h>
@@ -24,6 +24,5 @@ static void midiHotplug() { if (mchanged.exchange(false)) openIns(); }
 static void midiPoll() {}
 static void midiStart() {
     if (MIDIClientCreate(CFSTR("Sitar"), midiNotify, nullptr, &mcli) != noErr) { mcli = 0; return; } MIDIInputPortCreate(mcli, CFSTR("in"), midiRead, nullptr, &pin); MIDIOutputPortCreate(mcli, CFSTR("out"), &pout);
-    // iOS では音声のバックグラウンド動作を宣言していないと仮想ポートを作れない (Info.plist で宣言済み)
     if (MIDIDestinationCreate(mcli, CFSTR("Sitar"), midiRead, nullptr, &vin) != noErr) vin = 0; if (MIDISourceCreate(mcli, CFSTR("Sitar"), &vout) != noErr) vout = 0; openIns(); }
 static void midiStop() { if (mcli) MIDIClientDispose(mcli); mcli = 0; vin = vout = curOut = 0; pin = pout = 0; }

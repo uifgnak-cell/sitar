@@ -1,4 +1,4 @@
-name: Mac と iPhone 用のビルド
+name: Mac 用のビルド
 on: { push: { branches: [main, master] }, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
@@ -29,19 +29,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: Sitar-Mac, path: "dist/mac/*.zip\nout/mac.png", if-no-files-found: warn }
-  ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: apple/fetch.sh
-      - run: apple/build-ios.sh
-      - name: シミュレーターで起動試験
-        run: |
-          cd apple/ios; xcodebuild -quiet -project Sitar.xcodeproj -scheme Sitar -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ../../out/sim CODE_SIGNING_ALLOWED=NO build
-          cd ../..; ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
-          xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b; xcrun simctl install $ID out/sim/Build/Products/Release-iphonesimulator/Sitar.app; xcrun simctl launch $ID jp.sitar.ongen.ios; sleep 12
-          xcrun simctl io $ID screenshot out/iphone.png; xcrun simctl spawn $ID launchctl list | grep jp.sitar.ongen.ios
-          xcrun simctl spawn $ID auval -v aumu Sitr Sngn || echo '::warning::シミュレーターで AUv3 を検証できませんでした'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: Sitar-iPhone, path: "dist/ios/*.ipa\nout/iphone.png", if-no-files-found: warn }

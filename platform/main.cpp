@@ -1,4 +1,4 @@
-// 単体アプリ (Windows / Linux / macOS / iOS)
+// 単体アプリ (Windows / Linux / macOS)
 #include "io_common.h"
 #include <algorithm>
 #ifdef _WIN32
@@ -9,12 +9,7 @@ typedef SOCKET Sock;
 #define BADSOCK INVALID_SOCKET
 #else
 #ifdef __APPLE__
-#include <TargetConditionals.h>
-#if TARGET_OS_IPHONE
-#define ST_IOS 1
-#else
 #include "view_mac.h"
-#endif
 #else
 #include "view_x11.h"
 #include <alsa/asoundlib.h>
@@ -119,29 +114,16 @@ static std::string cfgPath() {
 }
 static ma_device dev; static bool audioOk = false; static std::thread ioTh;
 static bool openAudio() { ma_device_config c = ma_device_config_init(ma_device_type_playback); c.playback.format = ma_format_f32; c.playback.channels = 2; c.sampleRate = 0; c.periodSizeInMilliseconds = 6; c.periods = 2; c.dataCallback = audioCb; c.performanceProfile = ma_performance_profile_low_latency;
-    ma_context* cx = nullptr;
-#if ST_IOS
-    static ma_context ctx; static bool made = false; if (!made) { ma_context_config cc = ma_context_config_init(); cc.coreaudio.sessionCategory = ma_ios_session_category_playback; cc.coreaudio.sessionCategoryOptions = ma_ios_session_category_option_mix_with_others; made = ma_context_init(nullptr, 0, &cc, &ctx) == MA_SUCCESS; } if (made) cx = &ctx;
-#endif
-    if (ma_device_init(cx, &c, &dev) != MA_SUCCESS) return false; core->e.prepare((float)dev.sampleRate); if (ma_device_start(&dev) != MA_SUCCESS) { ma_device_uninit(&dev); return false; } return true; }
+    if (ma_device_init(nullptr, &c, &dev) != MA_SUCCESS) return false; core->e.prepare((float)dev.sampleRate); if (ma_device_start(&dev) != MA_SUCCESS) { ma_device_uninit(&dev); return false; } return true; }
 static void saveCfg() { Vec<unsigned char> o; app->saveState(o); std::string cp = cfgPath(); if (!cp.empty()) writeAll(cp, o.d, (size_t)o.n); }
 static void startApp() {
     core = new Core; core->followHost = false; Plat p; p.ctx = &files; p.openFile = Files::cOpen; p.saveFile = Files::cSave; p.midiCount = mCount; p.midiName = mName; p.midiSelect = mSelect; p.netConfig = netCfg; p.localIp = localIp; p.nowMs = nowMs; app = new App(core, p); files.app = app;
-#if ST_IOS
-    app->pl.android = true;   // 指で操作する画面
-#endif
     std::vector<unsigned char> stv; if (readAll(cfgPath(), stv, 256u << 20)) app->loadState(stv.data(), (int)stv.size()); core->followHost = false;
     audioOk = openAudio(); app->now = nowMs(); if (!audioOk) app->toast("音声の出力先が見つかりません");
     midiStart(); ioTh = std::thread(ioThread); }
 static void stopApp(bool save) { app->stopRec(); quit = true; if (ioTh.joinable()) ioTh.join(); if (audioOk) ma_device_uninit(&dev); audioOk = false; midiStop(); if (save) saveCfg(); }
 #ifdef __APPLE__
-#if ST_IOS
-static void restartAudio() { if (audioOk && ma_device_get_state(&dev) == ma_device_state_started) return; if (audioOk) { ma_device_uninit(&dev); audioOk = false; } audioOk = openAudio(); }
-static void openUrl(NSURL* u);
-#include "app_ios.h"
-#else
 #include "app_mac.h"
-#endif
 #else
 static int runApp(const std::string& arg) {
     startApp(); View v; v.app = app; v.files = &files; if (!arg.empty()) files.openPath(arg); int rc = 0;
@@ -153,9 +135,7 @@ static int runApp(const std::string& arg) {
 #endif
     stopApp(rc == 0); return rc; }
 #endif
-#if ST_IOS
-int main(int c, char** v) { @autoreleasepool { return UIApplicationMain(c, v, nil, NSStringFromClass([AppDelegate class])); } }
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
 int main(int, char**) { return macMain(); }
 #elif defined(_WIN32)
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { SetProcessDPIAware(); WSADATA w; WSAStartup(MAKEWORD(2, 2), &w); int n = 0; wchar_t** a = CommandLineToArgvW(GetCommandLineW(), &n); return runApp(n > 1 ? utf8(a[1]) : ""); }

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleName</key><string>Sitar</string><key>CFBundleDisplayName</key><string>Sitar</string><key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string><key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-<key>CFBundlePackageType</key><string>XPC!</string><key>CFBundleInfoDictionaryVersion</key><string>6.0</string><key>CFBundleShortVersionString</key><string>1.1.1</string><key>CFBundleVersion</key><string>4</string><key>CFBundleDevelopmentRegion</key><string>ja</string>
-<key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.AudioUnit-UI</string><key>NSExtensionPrincipalClass</key><string>SitarAUController</string>
-<key>NSExtensionAttributes</key><dict><key>AudioComponents</key><array><dict><key>name</key><string>Sitar: Sitar</string><key>description</key><string>Sitar</string><key>manufacturer</key><string>Sngn</string><key>type</key><string>aumu</string><key>subtype</key><string>Sitr</string><key>version</key><integer>65793</integer><key>sandboxSafe</key><true/><key>tags</key><array><string>Synthesizer</string></array></dict></array></dict></dict>
-</dict></plist>

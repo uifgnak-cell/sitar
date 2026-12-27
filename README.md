@@ -19,7 +19,7 @@
 - `SitarOngen.apk` を開いて入れます。「提供元不明のアプリ」の許可が必要です。
 - Android には VST の仕組みがないため、アプリのみです。
 
-**Mac / iPhone / iPad**
+**Mac**
 - `apple/README.md` を見てください（Logic Pro と GarageBand 用の Audio Unit を含みます）。
 
 ## 演奏
