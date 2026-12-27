@@ -1,0 +1,14 @@
+# GitHub の Mac が混雑して割り当てられなかったときだけ、もう一度申し込む
+name: Mac の空き待ち
+on: { workflow_run: { workflows: [Mac 用のビルド], types: [completed] } }
+permissions: { actions: write }
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 20
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", ID: "${{ github.event.workflow_run.id }}", SHA: "${{ github.event.workflow_run.head_sha }}" }
+    steps:
+      - run: |
+          N=$(gh api "repos/$R/actions/runs/$ID/jobs" --jq '[.jobs[].steps|length]|add // 0'); echo "実行された手順: $N"
+          HEAD=$(gh api "repos/$R/commits/main" --jq .sha)
+          if [ "$N" = 0 ] && [ "$HEAD" = "$SHA" ]; then sleep 60; gh api -X POST "repos/$R/actions/runs/$ID/rerun"; else echo "やり直しは不要です"; fi
