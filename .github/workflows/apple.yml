@@ -1,0 +1,47 @@
+name: Mac と iPhone 用のビルド
+on: { push: { branches: [main, master] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: apple/fetch.sh
+      - name: 演奏機能と編集の試験
+        run: |
+          mkdir -p out; for f in font_body font_head; do clang -c assets/$f.c -o out/$f.o; done
+          clang++ -O2 -std=c++17 -w -include utility -include initializer_list -include time.h tests/core.cpp -o out/t_core && out/t_core
+          clang++ -O2 -std=c++17 -w tests/edit.cpp out/font_*.o -o out/t_edit && out/t_edit 1100 580 0 ed && out/t_edit 2400 1080 1 em
+      - run: apple/build-mac.sh
+      - name: VST3 の公式検証
+        run: |
+          cmake -S third/vst3sdk -B out/val -G Xcode -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_CREATE_PLUGIN_LINK=OFF
+          cmake --build out/val --config Release --target validator
+          "$(find out/val -name validator -type f -perm +111 | head -1)" dist/mac/Sitar.vst3
+      - name: Audio Unit の検証 (Logic Pro と同じ検査)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components; cp -R dist/mac/Sitar.component ~/Library/Audio/Plug-Ins/Components/; killall -9 AudioComponentRegistrar 2>/dev/null || true; sleep 3
+          auval -v aumu Sitr Sngn
+      - name: アプリの起動試験
+        run: |
+          dist/mac/Sitar.app/Contents/MacOS/Sitar & P=$!; sleep 6; screencapture -x out/mac.png || true; kill -0 $P; osascript -e 'tell application id "jp.sitar.ongen.mac" to quit' || kill $P
+      - run: cd dist/mac && ditto -c -k --keepParent Sitar.app Sitar-app.zip && ditto -c -k --keepParent Sitar.vst3 Sitar-vst3.zip && ditto -c -k --keepParent Sitar.component Sitar-au.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: Sitar-Mac, path: "dist/mac/*.zip\nout/mac.png", if-no-files-found: warn }
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: apple/fetch.sh
+      - run: apple/build-ios.sh
+      - name: シミュレーターで起動試験
+        run: |
+          cd apple/ios; xcodebuild -quiet -project Sitar.xcodeproj -scheme Sitar -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ../../out/sim CODE_SIGNING_ALLOWED=NO build
+          cd ../..; ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
+          xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b; xcrun simctl install $ID out/sim/Build/Products/Release-iphonesimulator/Sitar.app; xcrun simctl launch $ID jp.sitar.ongen.ios; sleep 12
+          xcrun simctl io $ID screenshot out/iphone.png; xcrun simctl spawn $ID launchctl list | grep jp.sitar.ongen.ios
+          xcrun simctl spawn $ID auval -v aumu Sitr Sngn || echo '::warning::シミュレーターで AUv3 を検証できませんでした'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: Sitar-iPhone, path: "dist/ios/*.ipa\nout/iphone.png", if-no-files-found: warn }

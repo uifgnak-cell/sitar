@@ -1,0 +1,7 @@
+third/
+out/
+dist/
+t_*
+work_tone
+*.xcodeproj
+*.keystore
