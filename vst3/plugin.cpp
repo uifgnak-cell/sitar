@@ -155,5 +155,5 @@ tresult PLUGIN_API SitarView::removed() {
 tresult PLUGIN_API SitarView::onSize(ViewRect* r) { if (!r) return kInvalidArgument; view.resize(r->getWidth(), r->getHeight()); return CPluginView::onSize(r); }
 
 BEGIN_FACTORY_DEF("Sitar", "", "")
-DEF_CLASS2(INLINE_UID_FROM_FUID(kUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "Sitar", 0, PlugType::kInstrumentSynth, "1.1.1", kVstVersionString, SitarPlugin::createInstance)
+DEF_CLASS2(INLINE_UID_FROM_FUID(kUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "Sitar", 0, PlugType::kInstrumentSynth, "1.1.2", kVstVersionString, SitarPlugin::createInstance)
 END_FACTORY

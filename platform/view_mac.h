@@ -45,7 +45,7 @@ struct View {
 - (void)rightMouseDown:(NSEvent*)e { if (!v) return; NSPoint p = v->pt(e); v->app->rightClick((float)p.x, (float)p.y); }
 - (void)scrollWheel:(NSEvent*)e { if (!v) return; double d = e.scrollingDeltaY; if (e.hasPreciseScrollingDeltas) d /= 16; if (d == 0) return; NSPoint p = v->pt(e); v->app->wheel((float)p.x, (float)p.y, (float)d); }
 - (void)keyDown:(NSEvent*)e {
-    if (!v || v->child) { [super keyDown:e]; return; } NSString* s = e.charactersIgnoringModifiers; if (!s.length) return; int c = [s characterAtIndex:0]; bool cmd = (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0; if (c >= 'a' && c <= 'z') c -= 32;
+    if (!v || v->child) { [super keyDown:e]; return; } NSString* s = e.charactersIgnoringModifiers; if (!s.length) return; int c = [s characterAtIndex:0]; bool cmd = (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0; if (v->app->typing(c == NSDeleteFunctionKey || c == NSDeleteCharacter || c == NSBackspaceCharacter ? 8 : c == NSEnterCharacter ? 13 : c)) return; if (c >= 'a' && c <= 'z') c -= 32;
     if (c == NSDeleteFunctionKey || c == NSDeleteCharacter || c == NSBackspaceCharacter) { v->app->editKey(0); return; } if (cmd) { [super keyDown:e]; return; }
     if (!e.isARepeat && !v->app->key(c, true)) [super keyDown:e]; }
 - (void)keyUp:(NSEvent*)e { if (!v || v->child) { [super keyUp:e]; return; } NSString* s = e.charactersIgnoringModifiers; if (!s.length) return; int c = [s characterAtIndex:0]; if (c >= 'a' && c <= 'z') c -= 32; v->app->key(c, false); }

@@ -19,7 +19,7 @@ struct View {
         case WM_CAPTURECHANGED: v->app->up(0); return 0;
         case WM_MOUSEWHEEL: { POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}; ScreenToClient(hw, &p); v->app->wheel((float)p.x, (float)p.y, GET_WHEEL_DELTA_WPARAM(wp) / 120.f); return 0; }
         case WM_RBUTTONDOWN: v->app->rightClick((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp)); return 0;
-        case WM_KEYDOWN: case WM_KEYUP: if (!v->child && m == WM_KEYDOWN) { bool ct = GetKeyState(VK_CONTROL) < 0; int k = wp == VK_DELETE || wp == VK_BACK ? 0 : ct && wp == 'Z' ? 1 : ct && wp == 'Y' ? 2 : ct && wp == 'A' ? 3 : -1; if (k >= 0) v->app->editKey(k); if (k >= 0 || ct) return 0; } if (!v->child && v->app->key((int)wp, m == WM_KEYDOWN)) return 0; break;
+        case WM_KEYDOWN: case WM_KEYUP: if (!v->child && m == WM_KEYDOWN) { int k = (int)wp; k = k >= VK_NUMPAD0 && k <= VK_NUMPAD9 ? k - VK_NUMPAD0 + '0' : k == VK_DECIMAL || k == VK_OEM_PERIOD ? '.' : k == VK_DELETE ? 8 : k; if (v->app->typing(k)) return 0; } if (!v->child && m == WM_KEYDOWN) { bool ct = GetKeyState(VK_CONTROL) < 0; int k = wp == VK_DELETE || wp == VK_BACK ? 0 : ct && wp == 'Z' ? 1 : ct && wp == 'Y' ? 2 : ct && wp == 'A' ? 3 : -1; if (k >= 0) v->app->editKey(k); if (k >= 0 || ct) return 0; } if (!v->child && v->app->key((int)wp, m == WM_KEYDOWN)) return 0; break;
         case WM_KILLFOCUS: if (!v->child) for (int i = 0; i < 256; i++) if (v->app->keyHeld[i]) v->app->key(i, false); return 0;
         case WM_DROPFILES: { wchar_t f[2048]; if (DragQueryFileW((HDROP)wp, 0, f, 2048) && v->files) v->files->openPath(utf8(f)); DragFinish((HDROP)wp); return 0; }
         case WM_GETMINMAXINFO: if (!v->child) { ((MINMAXINFO*)lp)->ptMinTrackSize = POINT{820, 440}; return 0; } break;

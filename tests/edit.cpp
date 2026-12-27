@@ -40,4 +40,12 @@ int main(int c,char**v){int w=atoi(v[1]),h=atoi(v[2]);Core*k=new Core;k->e.prepa
  // 1本指コードと種類の連動
  tap(Z_BTN,A_TAB,1);tap(Z_PAD,1,0);tap(Z_BTN,A_TOGGLE,P_CHORDMODE);CK(a->P(P_CHORDMODE)==1&&a->P(P_CHORDTYPE)==CH_MIN);auto one=[&](std::vector<int> want){run(.3);while(k->out.pop(o)){}k->ui.push(mk(C_NOTE,50,0,32,.8f));run(.2);std::vector<int> g;while(k->out.pop(o))if((o.st&0xF0)==0x90)g.push_back(o.d1);k->ui.push(mk(C_NOTEOFF,50,0,32));run(.1);CK(g==want);};
  one({50,57,62,65,69});tap(Z_CHOICE,1001,CH_M7);CK(a->P(P_CHORDTYPE)==CH_M7);one({50,57,61,66,69});tap(Z_PAD,0,0);CK(a->P(P_CHORDTYPE)==CH_MAJ);one({50,57,62,66,69});shot("f");
+ 
+ // BPM の数値入力
+ if(p.plugin){a->core->followHost=true;fr();tap(Z_TEMPO,0,0);CK(a->menu==M_NONE);a->core->followHost=false;fr();}
+ a->setTempo(100);fr();tap(Z_TEMPO,0,0);CK(a->menu==M_BPM&&!strcmp(a->bpmTxt,"100"));for(int q:{0,1,2,9,4,5})tap(Z_BTN,A_BPMKEY,q);CK(!strcmp(a->bpmTxt,"123.5"));shot("g");tap(Z_BTN,A_BPMKEY,12);run(.02);CK(a->menu==M_NONE&&a->tempo==123.5f&&fabsf(k->bpm()-123.5f)<.01f);
+ tap(Z_TEMPO,0,0);for(char q:{'9','9','9'})a->typing(q);a->typing(13);CK(a->menu==M_BPM&&a->tempo==123.5f);a->typing('8');a->typing('7');a->typing(8);a->typing('5');a->typing(13);CK(a->tempo==85&&a->menu==M_NONE);
+ fr();tap(Z_TEMPO,0,0);a->typing('5');a->typing(27);CK(a->tempo==85&&a->menu==M_NONE);a->setTempo(97.3f);fr();tap(Z_TEMPO,0,0);CK(!strcmp(a->bpmTxt,"97.3"));tap(Z_BTN,A_BPMKEY,12);CK(a->tempo==97.3f);tap(Z_TEMPO,0,0);a->typing(8);a->typing(13);CK(a->menu==M_BPM);tap(Z_POPBG,0,0);
+ a->menu=M_NONE;fr();{Zone z;for(int i=0;i<a->zones.n;i++)if(a->zones[i].t==Z_TEMPO)z=a->zones[i];float s=a->ctl;a->down(0,(z.x+40)*s,(z.y+25)*s);a->moveTo(0,(z.x+42)*s,(z.y+25)*s);CK(a->tempo==97.3f);a->moveTo(0,(z.x+90)*s,(z.y+25)*s);a->up(0);CK(a->tempo==117&&a->menu==M_NONE);}
+ {Vec<unsigned char>mm;a->setTempo(131.5f);a->fileOpened(m.d,m.n,"t.mid");a->setTempo(131.5f);a->song.save(mm,a->tempo/a->song.tempo[0].bpm,true,"t");Song q;q.load(mm.d,mm.n);CK(fabsf(q.tempo[0].bpm-131.5f)<.02f);}
  printf("ok %d bad %d\n",ok,bad);return bad;}

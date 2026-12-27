@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Sitar</string><key>CFBundleExecutable</key><string>Sitar</string><key>CFBundleIdentifier</key><string>jp.sitar.ongen.component</string>
 <key>CFBundlePackageType</key><string>BNDL</string><key>CFBundleSignature</key><string>????</string><key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleShortVersionString</key><string>1.1.1</string><key>CFBundleVersion</key><string>1.1.1</string><key>LSMinimumSystemVersion</key><string>11.0</string>
-<key>AudioComponents</key><array><dict><key>factoryFunction</key><string>AUWrapperFactory</string><key>name</key><string>Sitar: Sitar</string><key>description</key><string>Sitar</string><key>manufacturer</key><string>Sngn</string><key>type</key><string>aumu</string><key>subtype</key><string>Sitr</string><key>version</key><integer>65793</integer></dict></array>
+<key>CFBundleShortVersionString</key><string>1.1.2</string><key>CFBundleVersion</key><string>1.1.2</string><key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>AudioComponents</key><array><dict><key>factoryFunction</key><string>AUWrapperFactory</string><key>name</key><string>Sitar: Sitar</string><key>description</key><string>Sitar</string><key>manufacturer</key><string>Sngn</string><key>type</key><string>aumu</string><key>subtype</key><string>Sitr</string><key>version</key><integer>65794</integer></dict></array>
 <key>AudioUnit SupportedNumChannels</key><array><dict><key>Outputs</key><string>2</string><key>Inputs</key><string>0</string></dict></array>
 </dict></plist>

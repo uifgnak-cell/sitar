@@ -16,8 +16,8 @@ struct Plat {
 struct Pad { unsigned char root, type; };
 enum { T_BG = 0xFF10282A, T_PANEL = 0xFF183A3B, T_UP = 0xFF235051, T_INK = 0xFFF4EAD4, T_SUB = 0xFFA3BDB2, T_GOLD = 0xFFF2A71F, T_RED = 0xFFE4573D, T_BRASS = 0xFFDDB662, T_DARK = 0xFF0B1D1F };
 enum ZoneT { Z_NONE, Z_KNOB, Z_BTN, Z_PAD, Z_NECK, Z_KEYS, Z_TEMPO, Z_SEEK, Z_POPBG, Z_POPITEM, Z_CHOICE, Z_EGRID, Z_EKEYS, Z_ERULER, Z_EBAR, Z_EVEL };
-enum Act { A_TAB, A_PLAY, A_REC, A_PANIC, A_MENU, A_TOGGLE, A_VIEW, A_OCT, A_CHIK, A_TARAF, A_OPEN, A_SMID, A_SWAV, A_NEW, A_UNDO, A_LOOP, A_METRO, A_TRACK, A_RATE, A_BITS, A_NORM, A_LATCH, A_CLOCK, A_OSCIN, A_OSCOUT, A_IPKEY, A_SYNC, A_CANCEL, A_PRESETSTEP, A_TRSCROLL, A_EDIT, A_ETOOL, A_EUNDO, A_EREDO, A_EDEL, A_EZOOM, A_LEARN, A_UNLEARN, A_UNLEARNALL, A_OUTMODE };
-enum Menu { M_NONE, M_PARAM, M_PRESET, M_MIN, M_MOUT, M_IP, M_ETRACK, M_ESNAP };
+enum Act { A_TAB, A_PLAY, A_REC, A_PANIC, A_MENU, A_TOGGLE, A_VIEW, A_OCT, A_CHIK, A_TARAF, A_OPEN, A_SMID, A_SWAV, A_NEW, A_UNDO, A_LOOP, A_METRO, A_TRACK, A_RATE, A_BITS, A_NORM, A_LATCH, A_CLOCK, A_OSCIN, A_OSCOUT, A_IPKEY, A_SYNC, A_CANCEL, A_PRESETSTEP, A_TRSCROLL, A_EDIT, A_ETOOL, A_EUNDO, A_EREDO, A_EDEL, A_EZOOM, A_LEARN, A_UNLEARN, A_UNLEARNALL, A_OUTMODE, A_BPMKEY };
+enum Menu { M_NONE, M_PARAM, M_PRESET, M_MIN, M_MOUT, M_IP, M_ETRACK, M_ESNAP, M_BPM };
 struct Zone { float x, y, w, h; ZoneT t; int a, b; };
 struct Ptr { bool on = false; Zone z; float x0, y0, x, y, v0; int note = -1, chan = 0, base = 0; bool moved = false; };
 
@@ -32,7 +32,7 @@ struct App {
     int midiIn = 0, midiOut = 0; bool clockIn = false, oscIn = true, oscOut = false; char ip[24] = "127.0.0.1"; int portIn = 9000, portOut = 9001; char lastMsg[64] = "";
     Menu menu = M_NONE; int menuParam = 0; float mx = 0, my = 0, mw = 0; float menuScroll = 0;
     char msg[160] = ""; double msgT = -1e9, now = 0; bool dirty = true; float neckKey = -1; float ph = 0, pull = 0; int pullFret = -1; double lastTap = 0; int lastTapParam = -1; float hx = -1, hy = -1; bool wasPlaying = false; float shownPeak = 0;
-    unsigned char keyHeld[256]; float ctl = 0; bool quiet = true; float pHash = 0; bool learn = false; int learnSel = -1; double midiT = -1e9;
+    unsigned char keyHeld[256]; float ctl = 0; bool quiet = true; float pHash = 0; char bpmTxt[8] = ""; bool bpmFresh = true; bool learn = false; int learnSel = -1; double midiT = -1e9;
 
     App(Core* c, const Plat& p) : core(c), pl(p) { memset(keyHeld, 0, sizeof keyHeld); font.init(); if (p.plugin) oscIn = false; publish(false); }
     ~App() { clearHist(); job.end(); }
@@ -241,6 +241,8 @@ struct App {
     int menuCur() { return menu == M_ETRACK ? eTr : menu == M_ESNAP ? eSnap : menu == M_PARAM ? (int)(P(menuParam) + .5f) : menu == M_PRESET ? preset : menu == M_MIN ? midiIn : midiOut; }
     void drawMenu() {
         zones.clear(); cv.rect(0, 0, W, H, solid(0x88061214)); zone(0, 0, W, H, Z_POPBG); char b[128];
+        if (menu == M_BPM) { float w = 270, h = 330, x = (W - w) / 2, y = (H - h) / 2, bw = (w - 50) / 3; cv.rrect(x, y, w, h, 12, solid(T_PANEL)); zone(x, y, w, h, Z_NONE); txt("テンポ（BPM 20〜400）", x + 18, y + 24, 14, T_SUB); cv.rrect(x + 15, y + 42, w - 30, 40, 7, solid(T_DARK));
+            if (bpmFresh) { float tw = font.width(bpmTxt, 20, cv.s); cv.rrect(x + 24, y + 47, tw + 8, 30, 4, solid(rgba(T_GOLD, .38f))); } txt(bpmTxt, x + 28, y + 62, 20, T_INK); static const char* k[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "消す"}; for (int i = 0; i < 12; i++) btn(x + 15 + (i % 3) * (bw + 10), y + 92 + (i / 3) * 45, bw, 38, k[i], A_BPMKEY, i, false, T_GOLD, 17); btn(x + 15, y + 274, w - 30, 42, "決定", A_BPMKEY, 12, true); return; }
         if (menu == M_IP) { float w = 270, h = 330, x = (W - w) / 2, y = (H - h) / 2, bw = (w - 50) / 3; cv.rrect(x, y, w, h, 12, solid(T_PANEL)); zone(x, y, w, h, Z_NONE); txt("送信先のIPアドレス", x + 18, y + 24, 14, T_SUB); cv.rrect(x + 15, y + 42, w - 30, 40, 7, solid(T_DARK)); snprintf(b, sizeof b, "%s", ip); txt(b, x + 28, y + 62, 20, T_INK); static const char* k[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "消す"}; for (int i = 0; i < 12; i++) btn(x + 15 + (i % 3) * (bw + 10), y + 92 + (i / 3) * 45, bw, 38, k[i], A_IPKEY, i, false, T_GOLD, 17); btn(x + 15, y + 274, w - 30, 42, "決定", A_IPKEY, 12, true); return; }
         int n = menuCount(), cols = menu == M_ETRACK ? (n + 8) / 9 : n > 9 && menu == M_PARAM ? 2 : 1, rows = (n + cols - 1) / cols; float rh = 38, h = rows * rh + 12, w = tmin(W - 12, tmax(mw, cols * 150.f + 12)), x = clampv(mx, 6.f, W - w - 6), y; float maxh = H - 16; if (h > maxh) { rh = tmax(26.f, (maxh - 12) / rows); h = rows * rh + 12; } y = clampv(my, 8.f, tmax(8.f, H - h - 8));
         cv.rrect(x, y, w, h, 10, solid(0xFF2A5B5B)); int cur = menuCur(); for (int i = 0; i < n; i++) { float cw = (w - 12) / cols, X = x + 6 + (i / rows) * cw, Y = y + 6 + (i % rows) * rh; bool hv = !pl.android && hx >= X && hx < X + cw && hy >= Y && hy < Y + rh; if (i == cur || hv) cv.rrect(X, Y + 1, cw, rh - 2, 6, solid(i == cur ? (Col)T_GOLD : (Col)T_UP)); menuText(i, b, sizeof b); txt(b, X + 12, Y + rh / 2, 14.5f, i == cur ? (Col)T_DARK : (Col)T_INK, 0, cw - 20); zone(X, Y, cw, rh, Z_POPITEM, i); } }
@@ -274,7 +276,7 @@ struct App {
         switch (p.z.t) {
         case Z_EGRID: case Z_EKEYS: case Z_ERULER: case Z_EBAR: case Z_EVEL: editMove(id, p, ox); break;
         case Z_KNOB: { const ParamDef& d = kParams[p.z.a]; float n = p.z.b ? clampv((x - p.z.x) / p.z.w, 0.f, 1.f) : clampv(p.v0 + (p.y0 - y + (x - p.x0) * .5f) / 170.f, 0.f, 1.f); float v = d.lo + n * (d.hi - d.lo); if (d.steps) v = floorf(v + .5f); if (v != P(p.z.a)) setP(p.z.a, v); break; }
-        case Z_TEMPO: if (!clockIn && !(pl.plugin && core->followHost)) setTempo(floorf(p.v0 + (p.y0 - y + x - p.x0) * .4f + .5f)); break;
+        case Z_TEMPO: if (p.moved && !tempoLocked()) setTempo(floorf(p.v0 + (p.y0 - y + x - p.x0) * .4f + .5f)); break;
         case Z_SEEK: if (fabsf(x - ox) > .5f) seekTo(x, p.z); break;
         case Z_NECK: if (p.note >= 0) { int f = fretAt(clampv(x, nx0, nx1 - 1)); float b = (float)(f - p.base) + clampv((fabsf(y - p.y0) - 5) / ((ny1 - ny0) * .42f), 0.f, 1.f) * 5.f; send(mk(C_BEND, 0, 0, p.chan, clampv(b, -12.f, 12.f))); } break;
         case Z_KEYS: if (y > ny0 - 20) { int n = keyAt(clampv(x, nx0, nx1 - 1), y); if (n != p.note && p.note >= 0) { int o = p.note; bool mono = P(P_MONO) > .5f; if (!mono) send(mk(C_NOTEOFF, o, 0, p.chan)); keyDown(p, clampv(x, nx0, nx1 - 1), y, id); if (mono) send(mk(C_NOTEOFF, o, 0, p.chan)); } } break;
@@ -288,6 +290,7 @@ struct App {
         case Z_PAD: if (!latch) padOff(); break;
         case Z_CHOICE: if (p.note == -2) { if (latch && latchPad >= 0) latchPad = sel; else padOff(); } break;
         case Z_POPBG: menu = M_NONE; if (pl.netConfig && menuParam == -7) pl.netConfig(pl.ctx); break;
+        case Z_TEMPO: if (!p.moved) openBpm(); break;
         case Z_POPITEM: if (in) pick(p.z.a); break;
         case Z_BTN: if (in) action(p.z.a, p.z.b, p.z); break;
         default: break; } }
@@ -316,10 +319,23 @@ struct App {
         case A_LATCH: latch = !latch; if (!latch && latchPad >= 0) { padOff(); latchPad = -1; } break;
         case A_CLOCK: clockIn = !clockIn; core->followClock = clockIn; break; case A_SYNC: core->followHost = !core->followHost; break;
         case A_OSCIN: oscIn = !oscIn; if (pl.netConfig) pl.netConfig(pl.ctx); break; case A_OSCOUT: oscOut = !oscOut; if (pl.netConfig) pl.netConfig(pl.ctx); break;
+        case A_BPMKEY: typing(b == 12 ? 13 : b == 11 ? 8 : "123456789.0"[b]); break;
         case A_IPKEY: { int n = (int)strlen(ip); if (b == 12) { menu = M_NONE; if (pl.netConfig) pl.netConfig(pl.ctx); } else if (b == 11) { if (n) ip[n - 1] = 0; } else if (n < 15) { ip[n] = "123456789.0"[b]; ip[n + 1] = 0; } break; }
         case A_PRESETSTEP: usePreset((preset + (b ? 1 : kPresetCount - 1)) % kPresetCount); break; case A_CANCEL: { job.end(); Vec<float> v; job.pcm.swap(v); toast("書き出しを中止しました"); break; } default: break; }
         dirty = true; }
     void setLearn(bool on) { learn = on; learnSel = -1; core->lastCC = -1; core->learning = on; }
+    // ---- テンポの数値入力 ----
+    bool tempoLocked() const { return clockIn || (pl.plugin && core->followHost); }
+    void openBpm() { if (tempoLocked()) { toast(clockIn ? "MIDIクロックに合わせているため、テンポは変えられません" : "DAWのテンポに合わせています。「連携」タブで切り替えられます"); return; } snprintf(bpmTxt, sizeof bpmTxt, "%.1f", (double)tempo); int n = (int)strlen(bpmTxt); if (n > 2 && !strcmp(bpmTxt + n - 2, ".0")) bpmTxt[n - 2] = 0; bpmFresh = true; menu = M_BPM; menuParam = 0; dirty = true; }
+    // 数値の入力欄が開いているときの文字入力。使ったら true
+    bool typing(int c) {
+        if (menu == M_IP) { int b = c >= '1' && c <= '9' ? c - '1' : c == '0' ? 10 : c == '.' ? 9 : c == 8 ? 11 : c == 13 || c == 27 ? 12 : -1; if (b >= 0) action(A_IPKEY, b, Zone()); return true; }
+        if (menu != M_BPM) return false; dirty = true; int n = (int)strlen(bpmTxt);
+        if (c == 27) { menu = M_NONE; return true; }
+        if (c == 13) { float v = (float)atof(bpmTxt); if (!(v >= 20 && v <= 400)) { toast("20〜400の数字を入れてください"); bpmFresh = true; return true; } if (!bpmFresh) setTempo(v); menu = M_NONE; return true; }
+        if (c == 8) { if (bpmFresh) bpmTxt[0] = 0; else if (n) bpmTxt[n - 1] = 0; bpmFresh = false; return true; }
+        if ((c < '0' || c > '9') && c != '.') return true; if (bpmFresh) { bpmTxt[0] = 0; n = 0; bpmFresh = false; }
+        const char* dot = strchr(bpmTxt, '.'); if (c == '.' ? (dot || !n) : dot ? strlen(dot) >= 2 : n >= 3) return true; bpmTxt[n] = (char)c; bpmTxt[n + 1] = 0; return true; }
     // パソコンのキーボード。c は大文字の英数字
     bool key(int c, bool dn) {
         if (c < 0 || c > 255) return false; if (c == ' ') { if (dn && !keyHeld[c]) togglePlay(); keyHeld[c] = dn; return true; }
