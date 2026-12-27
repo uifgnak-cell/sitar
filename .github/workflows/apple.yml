@@ -4,7 +4,7 @@ permissions: { contents: read }
 concurrency: { group: mac, cancel-in-progress: true }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-15] } }   # 混雑に備えて 2 種類の Mac で作る
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-15, macos-14, macos-26] } }   # 混雑に備えて 複数の種類の Mac で作る
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
