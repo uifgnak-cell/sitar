@@ -4,12 +4,12 @@ on: { workflow_run: { workflows: [Mac 用のビルド], types: [completed] } }
 permissions: { actions: write }
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 48
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 200
     runs-on: ubuntu-latest
-    env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", ID: "${{ github.event.workflow_run.id }}", SHA: "${{ github.event.workflow_run.head_sha }}" }
+    env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", ID: "${{ github.event.workflow_run.id }}" }
     steps:
       - run: |
           J=$(gh api "repos/$R/actions/runs/$ID/jobs")
           W=$(echo "$J" | jq '[.jobs[]|select(.conclusion!="success" and (.steps|length)==0)]|length'); B=$(echo "$J" | jq '[.jobs[]|select(.conclusion!="success" and (.steps|length)>0)]|length'); echo "割り当て待ち $W / 失敗 $B"
-          HEAD=$(gh api "repos/$R/commits/main" --jq .sha)
-          if [ "$W" -gt 0 ] && [ "$B" = 0 ] && [ "$HEAD" = "$SHA" ]; then sleep 60; gh api -X POST "repos/$R/actions/runs/$ID/rerun-failed-jobs"; else echo "やり直しは不要です"; fi
+          NEW=$(gh api "repos/$R/actions/workflows/apple.yml/runs?per_page=1" --jq '.workflow_runs[0].id')   # 新しい申し込みがあれば 古いほうは やめる
+          if [ "$W" -gt 0 ] && [ "$B" = 0 ] && [ "$NEW" = "$ID" ]; then sleep 60; gh api -X POST "repos/$R/actions/runs/$ID/rerun-failed-jobs"; else echo "やり直しは不要です"; fi

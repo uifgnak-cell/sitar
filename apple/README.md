@@ -4,6 +4,7 @@ Apple の決まりで、完成品を作るには Mac と Xcode が必要です�
 
 | できるもの | 使う場所 |
 |---|---|
+| `Sitar-<版>.dmg` | 下の 3 つをまとめて入れるインストーラー |
 | `Sitar.app` | Mac 単体アプリ (macOS 11 以降、Apple シリコン / Intel) |
 | `Sitar.component` (Audio Unit) | Logic Pro、GarageBand |
 | `Sitar.vst3` | Cubase、Ableton Live など |
@@ -12,7 +13,7 @@ Apple の決まりで、完成品を作るには Mac と Xcode が必要です�
 
 1. GitHub に空のリポジトリーを作り、このフォルダーの中身をすべて入れます。`.github` という隠しフォルダーも必要です。
 2. 「Actions」タブに「Mac 用のビルド」が出て、自動で始まります。
-3. 終わったら、画面下の「Artifacts」から `Sitar-Mac-…` のどれか 1 つを受け取ります (GitHub へのログインが必要。中身はどれも Apple シリコン / Intel 両対応)。
+3. 終わったら、画面下の「Artifacts」から `Sitar-Mac-…` か、インストーラーだけの `Sitar-Installer-…` を受け取ります。どの Mac で作ったものでも同じです (GitHub へのログインが必要。中身はどれも Apple シリコン / Intel 両対応)。
 
 ここでは、演奏機能の試験、VST3 の公式検証、Audio Unit の検証 (`auval`)、アプリの起動も行います。
 `sitar-debug.keystore` (Android 用の鍵) は公開しないでください。`.gitignore` で除外してあります。
@@ -21,9 +22,14 @@ Apple の決まりで、完成品を作るには Mac と Xcode が必要です�
 
     apple/fetch.sh       # 外部ライブラリーの取得
     apple/build-mac.sh   # dist/mac に Mac 版
+    apple/build-dmg.sh   # dist/mac にインストーラー (dmg)
 
 
 ## 入れ方
+
+`Sitar-<版>.dmg` を開き、「Sitar インストーラー」を実行します。署名していないので最初は止められます。「システム設定」→「プライバシーとセキュリティ」→「このまま開く」で進めます。
+
+インストーラーを使わずに入れる場合:
 
 - `Sitar.app` → アプリケーション
 - `Sitar.component` → `~/Library/Audio/Plug-Ins/Components`
@@ -37,4 +43,4 @@ Logic Pro / GarageBand では、ソフトウェア音源のトラックを作り
 
 ## 署名について
 
-- Mac 版も、警告なしで配るには Developer ID の署名と公証が要ります。`SIGN="Developer ID Application: 名前" apple/build-mac.sh` で署名できます。
+- Mac 版も、警告なしで配るには Developer ID の署名と公証が要ります。`SIGN="Developer ID Application: 名前" apple/build-mac.sh` で署名できます。インストーラーは `SIGN_PKG="Developer ID Installer: 名前" apple/build-dmg.sh` です。
