@@ -12,7 +12,7 @@ Apple の決まりで、完成品を作るには Mac と Xcode が必要です�
 
 1. GitHub に空のリポジトリーを作り、このフォルダーの中身をすべて入れます。`.github` という隠しフォルダーも必要です。
 2. 「Actions」タブに「Mac 用のビルド」が出て、自動で始まります。
-3. 終わったら、画面下の「Artifacts」から `Sitar-Mac-…` のどちらか一方を受け取ります。
+3. 終わったら、画面下の「Artifacts」から `Sitar-Mac-…` のどれか 1 つを受け取ります (GitHub へのログインが必要。中身はどれも Apple シリコン / Intel 両対応)。
 
 ここでは、演奏機能の試験、VST3 の公式検証、Audio Unit の検証 (`auval`)、アプリの起動も行います。
 `sitar-debug.keystore` (Android 用の鍵) は公開しないでください。`.gitignore` で除外してあります。
