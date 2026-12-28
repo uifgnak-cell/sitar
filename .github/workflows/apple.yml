@@ -16,18 +16,22 @@ jobs:
           clang++ -O2 -std=c++17 -w tests/edit.cpp out/font_*.o -o out/t_edit && out/t_edit 1100 580 0 ed && out/t_edit 2400 1080 1 em
       - run: apple/build-mac.sh
       - name: VST3 の公式検証
+        if: ${{ !cancelled() }}
         run: |
           cmake -S third/vst3sdk -B out/val -G Xcode -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_CREATE_PLUGIN_LINK=OFF
           cmake --build out/val --config Release --target validator
           "$(find out/val -name validator -type f -perm +111 | head -1)" dist/mac/Sitar.vst3
       - name: Audio Unit の検証 (Logic Pro と同じ検査)
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components; cp -R dist/mac/Sitar.component ~/Library/Audio/Plug-Ins/Components/; killall -9 AudioComponentRegistrar 2>/dev/null || true; sleep 3
           auval -v aumu Sitr Sngn
       - name: アプリの起動試験
+        if: ${{ !cancelled() }}
         run: |
-          dist/mac/Sitar.app/Contents/MacOS/Sitar & P=$!; sleep 6; screencapture -x out/mac.png || true; kill -0 $P; osascript -e 'tell application id "jp.sitar.ongen.mac" to quit' || kill $P
-      - run: cd dist/mac && ditto -c -k --keepParent Sitar.app Sitar-app.zip && ditto -c -k --keepParent Sitar.vst3 Sitar-vst3.zip && ditto -c -k --keepParent Sitar.component Sitar-au.zip
+          dist/mac/Sitar.app/Contents/MacOS/Sitar & P=$!; sleep 6; screencapture -x out/mac.png || true; kill -0 $P; kill $P
+      - if: ${{ !cancelled() }}
+        run: cd dist/mac; for b in Sitar.app Sitar.vst3 Sitar.component; do ditto -c -k --keepParent $b $b.zip; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "Sitar-Mac-${{ matrix.os }}", path: "dist/mac/*.zip\nout/mac.png", if-no-files-found: warn }
