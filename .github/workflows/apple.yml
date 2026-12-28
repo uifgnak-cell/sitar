@@ -4,10 +4,12 @@ permissions: { contents: read }
 concurrency: { group: mac, cancel-in-progress: true }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-15, macos-26] } }   # 混雑に備えて 複数の種類の Mac で作る
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }   # Apple シリコン。Intel (macos-15-intel) は 0a79e8e で検証済み
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Apple シリコンの確認
+        run: uname -m; sysctl -n machdep.cpu.brand_string; sw_vers; test "$(uname -m)" = arm64
       - run: apple/fetch.sh
       - name: 演奏機能と編集の試験
         run: |
@@ -29,7 +31,7 @@ jobs:
       - name: アプリの起動試験
         if: ${{ !cancelled() }}
         run: |
-          dist/mac/Sitar.app/Contents/MacOS/Sitar & P=$!; sleep 6; screencapture -x out/mac.png || true; kill -0 $P; kill $P
+          arch -arm64 dist/mac/Sitar.app/Contents/MacOS/Sitar & P=$!; sleep 15; vmmap $P 2>/dev/null | grep -i 'code type' || true; screencapture -x out/mac.png || true; kill -0 $P; kill $P
       - if: ${{ !cancelled() }}
         run: cd dist/mac; for b in Sitar.app Sitar.vst3 Sitar.component; do ditto -c -k --keepParent $b $b.zip; done
       - uses: actions/upload-artifact@v4
