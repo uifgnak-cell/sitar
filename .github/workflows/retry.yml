@@ -1,4 +1,4 @@
-# GitHub の Mac が混雑して割り当てられなかったときだけ、もう一度申し込む
+# GitHub の Mac が混雑して割り当てられなかった分だけ、もう一度申し込む (実行されて失敗したものは やり直さない)
 name: Mac の空き待ち
 on: { workflow_run: { workflows: [Mac 用のビルド], types: [completed] } }
 permissions: { actions: write }
@@ -9,6 +9,7 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", ID: "${{ github.event.workflow_run.id }}", SHA: "${{ github.event.workflow_run.head_sha }}" }
     steps:
       - run: |
-          N=$(gh api "repos/$R/actions/runs/$ID/jobs" --jq '[.jobs[].steps|length]|add // 0'); echo "実行された手順: $N"
+          J=$(gh api "repos/$R/actions/runs/$ID/jobs")
+          W=$(echo "$J" | jq '[.jobs[]|select(.conclusion!="success" and (.steps|length)==0)]|length'); B=$(echo "$J" | jq '[.jobs[]|select(.conclusion!="success" and (.steps|length)>0)]|length'); echo "割り当て待ち $W / 失敗 $B"
           HEAD=$(gh api "repos/$R/commits/main" --jq .sha)
-          if [ "$N" = 0 ] && [ "$HEAD" = "$SHA" ]; then sleep 60; gh api -X POST "repos/$R/actions/runs/$ID/rerun"; else echo "やり直しは不要です"; fi
+          if [ "$W" -gt 0 ] && [ "$B" = 0 ] && [ "$HEAD" = "$SHA" ]; then sleep 60; gh api -X POST "repos/$R/actions/runs/$ID/rerun-failed-jobs"; else echo "やり直しは不要です"; fi

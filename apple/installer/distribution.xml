@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Sitar @VER@</title>
+    <options customize="always" require-scripts="false" rootVolumeOnly="true" hostArchitectures="arm64,x86_64"/>
+    <volume-check><allowed-os-versions><os-version min="11.0"/></allowed-os-versions></volume-check>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <choices-outline><line choice="app"/><line choice="au"/><line choice="vst3"/></choices-outline>
+    <choice id="app" title="Sitar アプリ" description="単体で使うアプリです。「アプリケーション」フォルダーに入ります。"><pkg-ref id="jp.sitar.ongen.pkg.app"/></choice>
+    <choice id="au" title="Audio Unit（Logic Pro、GarageBand）" description="Logic Pro と GarageBand で使うプラグインです。"><pkg-ref id="jp.sitar.ongen.pkg.au"/></choice>
+    <choice id="vst3" title="VST3（Cubase、Ableton Live など）" description="Cubase や Ableton Live などで使うプラグインです。"><pkg-ref id="jp.sitar.ongen.pkg.vst3"/></choice>
+    <pkg-ref id="jp.sitar.ongen.pkg.app" version="@VER@">app.pkg</pkg-ref>
+    <pkg-ref id="jp.sitar.ongen.pkg.au" version="@VER@">au.pkg</pkg-ref>
+    <pkg-ref id="jp.sitar.ongen.pkg.vst3" version="@VER@">vst3.pkg</pkg-ref>
+</installer-gui-script>

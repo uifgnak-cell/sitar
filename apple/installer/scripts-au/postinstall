@@ -1,0 +1,4 @@
+#!/bin/bash
+# DAW が新しい Audio Unit をすぐ見つけられるよう、一覧を作り直させる
+killall -9 AudioComponentRegistrar 2>/dev/null
+exit 0

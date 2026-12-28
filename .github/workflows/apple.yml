@@ -4,12 +4,12 @@ permissions: { contents: read }
 concurrency: { group: mac, cancel-in-progress: true }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }   # Apple シリコン。Intel (macos-15-intel) は 0a79e8e で検証済み
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-15-intel] } }   # 前の 2 つが Apple シリコン。混雑に備えて複数
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Apple シリコンの確認
-        run: uname -m; sysctl -n machdep.cpu.brand_string; sw_vers; test "$(uname -m)" = arm64
+      - name: Mac の種類
+        run: uname -m; sysctl -n machdep.cpu.brand_string; sw_vers; case ${{ matrix.os }} in *intel) test "$(uname -m)" = x86_64;; *) test "$(uname -m)" = arm64;; esac
       - run: apple/fetch.sh
       - name: 演奏機能と編集の試験
         run: |
@@ -17,23 +17,32 @@ jobs:
           clang++ -O2 -std=c++17 -w -include utility -include initializer_list -include time.h tests/core.cpp -o out/t_core && out/t_core
           clang++ -O2 -std=c++17 -w tests/edit.cpp out/font_*.o -o out/t_edit && out/t_edit 1100 580 0 ed && out/t_edit 2400 1080 1 em
       - run: apple/build-mac.sh
+      - run: apple/build-dmg.sh
       - name: VST3 の公式検証
         if: ${{ !cancelled() }}
         run: |
           cmake -S third/vst3sdk -B out/val -G Xcode -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_CREATE_PLUGIN_LINK=OFF
           cmake --build out/val --config Release --target validator
           "$(find out/val -name validator -type f -perm +111 | head -1)" dist/mac/Sitar.vst3
-      - name: Audio Unit の検証 (Logic Pro と同じ検査)
+      - name: dmg からインストール
+        run: |
+          hdiutil attach dist/mac/Sitar-*.dmg -nobrowse -mountpoint out/mnt; ls -la out/mnt
+          P=$(ls out/mnt/*.pkg); installer -pkg "$P" -showChoicesXML -target / | grep -A1 choiceIdentifier | grep string || true; sudo installer -verbose -pkg "$P" -target /
+          for f in /Applications/Sitar.app /Library/Audio/Plug-Ins/Components/Sitar.component /Library/Audio/Plug-Ins/VST3/Sitar.vst3; do codesign --verify --strict --verbose=2 "$f"; ls -ld "$f"; done
+          pkgutil --pkgs | grep sitar; hdiutil detach out/mnt
+      - name: 入れた Audio Unit の検証 (Logic Pro と同じ検査)
+        if: ${{ !cancelled() }}
+        run: sleep 3; file "$(which auval)"; auval -v aumu Sitr Sngn
+      - name: 入れたアプリの起動試験
         if: ${{ !cancelled() }}
         run: |
-          mkdir -p ~/Library/Audio/Plug-Ins/Components; cp -R dist/mac/Sitar.component ~/Library/Audio/Plug-Ins/Components/; killall -9 AudioComponentRegistrar 2>/dev/null || true; sleep 3
-          auval -v aumu Sitr Sngn
-      - name: アプリの起動試験
-        if: ${{ !cancelled() }}
-        run: |
-          arch -arm64 dist/mac/Sitar.app/Contents/MacOS/Sitar & P=$!; sleep 15; vmmap $P 2>/dev/null | grep -i 'code type' || true; screencapture -x out/mac.png || true; kill -0 $P; kill $P
+          open -a /Applications/Sitar.app; sleep 15; P=$(pgrep -f /Applications/Sitar.app/Contents/MacOS/Sitar); vmmap $P 2>/dev/null | grep -i 'code type' || true
+          screencapture -x out/mac.png || true; kill -0 $P; kill $P
       - if: ${{ !cancelled() }}
         run: cd dist/mac; for b in Sitar.app Sitar.vst3 Sitar.component; do ditto -c -k --keepParent $b $b.zip; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "Sitar-Mac-${{ matrix.os }}", path: "dist/mac/*.zip\nout/mac.png", if-no-files-found: warn }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with: { name: "Sitar-Installer-${{ matrix.os }}", path: "dist/mac/*.dmg", if-no-files-found: error }
