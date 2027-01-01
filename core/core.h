@@ -51,7 +51,7 @@ struct Core {
     // 自動割り当てで使ったら true。dev: 0 以上 = どの機種から来たか、-1 = 不明 (DAW 経由)
     bool novation(int h, int ch, int d1, int d2, int dev) {
         int m = devMask(dev); if (!m) return false;
-        if (h == 0xB0) { if (learning || (d1 < 120 && ccMap[d1] >= 0)) return false; if (dev < 0 && ch != 15 && (m >> DV_LC3 & 1) && d1 >= 13 && d1 < 21) flat = true;   // Launch Control 3 の信号がチャンネル 16 以外で届いた = まとめられている
+        if (h == 0xB0) { if (learning || (d1 < 120 && ccMap[d1] >= 0)) return false; if (dev < 0 && ch != 15 && (m & (1 << DV_LC3 | 1 << DV_XL3)) && d1 >= 13 && d1 < 21 && !(m >> DV_XL2 & 1)) flat = true;   // 第 3 世代の信号がチャンネル 16 以外で届いた = まとめられている
             int r = dev > 0 && !(devSel >= 2) ? devCC(dev, d1, devPair(__atomic_load_n(&devFound, __ATOMIC_RELAXED))) : devPick(m, ch, d1, flat); if (r < 0) return false; if (r >= B_PAD) button(r, d2 > 0, .85f); else ctlSet(r, paramFromNorm(r, d2 / 127.f)); return true; }
         if (h != 0x90 && h != 0x80) return false; for (int d = 1; d < DV_COUNT; d++) if (m >> d & 1) { if (d == DV_XL2 && dev != d) continue;   // 音符のボタンは、機器と直接つながっているときだけ
             int r = devNote(d, ch, d1); if (r >= 0) { button(r, h == 0x90 && d2, d2 / 127.f); return true; } } return false; }

@@ -32,6 +32,10 @@ int main(int c,char**v){int w=atoi(v[1]),h=atoi(v[2]);bool plug=atoi(v[3]);
  {int m=1<<DV_LK|1<<DV_LC3;bool s[P_COUNT]={};for(int q=21;q<29;q++){int r=devPick(m,0,q);CK(r>=0&&!s[r]);s[r]=true;}for(int q=13;q<29;q++){int r=devPick(m,15,q);CK(r>=0&&!s[r]);s[r]=true;CK(devPick(m,0,q,true)==r);}
   found=m;a->scanDev();CK(!k->flat);send(5,0xBF,21,127);CK(a->P(P_ROOT)==11);send(5,0xBF,13,127);CK(a->P(P_RELEASE)==100);storef(k->e.p[P_JAWARI],0);send(1,0xB0,21,127);CK(a->P(P_JAWARI)==100&&a->P(P_ROOT)==11);send(5,0xBF,40,127);CK(k->btnPad==3);send(5,0xBF,40,0);CK(!k->cho.on);a->tab=3;shot("pair");a->tab=0;a->setLearn(true);shot("pairlearn");a->setLearn(false);
   if(plug){send(5,0xB0,14,0);CK(k->flat);send(5,0xB0,21,0);CK(a->P(P_ROOT)==0);k->flat=false;}}
+ // Launchkey MK3 + Launch Control XL 3: XL 3 だけで全部のつまみに届き、重なる CC 21〜28 も送り主どおりに働く
+ {int m=1<<DV_LK|1<<DV_XL3;bool s[P_COUNT]={};for(int q=5;q<37;q++){int r=devPick(m,15,q);if(r>=0&&r<100){CK(!s[r]);s[r]=true;CK(devPick(m,0,q,true)==r);}}for(bool b:s)CK(b);for(int q=21;q<29;q++)CK(devPick(m,0,q)==kMain8[q-21]);for(int q=71;q<80;q++)for(int f:{0,1})CK(devPick(m,0,q,f)==devCC(DV_LK,q));
+  found=m;a->scanDev();k->flat=false;send(3,0xBF,21,127);CK(a->P(P_ROOT)==11);storef(k->e.p[P_JAWARI],0);send(1,0xB0,21,127);CK(a->P(P_JAWARI)==100&&a->P(P_ROOT)==11);send(3,0xBF,7,127);CK(a->P(P_CHIKARI)==100);send(3,0xBF,42,127);CK(k->btnPad==5);send(3,0xBF,42,0);CK(!k->cho.on);send(1,0x99,43,100);CK(k->btnPad==3);send(1,0x89,43,0);send(3,0xBF,46,127);CK(a->P(P_PATTERN)==1);a->tab=3;shot("xl");a->tab=0;a->setLearn(true);shot("xllearn");a->setLearn(false);
+  if(plug){send(3,0xB0,13,0);CK(k->flat);send(3,0xB0,21,0);CK(a->P(P_ROOT)==0);k->flat=false;}}
  // 自分で割り当てたものが優先。使わない設定
  found=1<<DV_LK;a->scanDev();k->ccMap[21]=P_REVERB;storef(k->e.p[P_JAWARI],50);send(1,0xB0,21,127);CK(a->P(P_REVERB)==100&&a->P(P_JAWARI)==50);k->ccMap[21]=-1;
  k->devSel=1;send(1,0xB0,21,0);CK(a->P(P_JAWARI)==50);Vec<unsigned char>st;k->devSel=3;a->saveState(st);k->devSel=0;CK(a->loadState(st.d,st.n)&&k->devSel==3);send(0,0xB0,77,0);CK(a->P(P_VOLUME)==-40);k->devSel=0;
