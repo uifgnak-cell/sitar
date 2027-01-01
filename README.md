@@ -65,6 +65,18 @@
 - 使えない CC：0、6、32、38、64、98〜101、120 以降。
 - VST3 では、CC をプラグインに送る DAW で使えます。
 
+## Novation の自動割り当て
+
+Launchkey (MK3 / MK4 / Mini)、Launch Control XL (MK1 / MK2 / 3)、Launch Control (初代 / 3) は、つなぐだけでつまみが割り当てられます。機器は工場出荷時のモードで使います。
+
+- Launchkey：Shift＋パッド「Custom 1」。Launch Control XL 3：Mode＋16。Launch Control 3：Mode＋8。Launch Control XL MK1/MK2 と初代：User＋1。
+- 機種は「連携」タブの「Novation」で選び直せます。番号は「MIDIラーン」で見られ、自分の割り当てが優先されます。
+- 割り当て表はマニュアルの9章と `core/novation.h` にあります。
+
+## MIDI ファイルの受け渡し (Windows)
+
+`.mid` はアプリにもプラグインの画面にも落とせます。「曲」タブの「MIDIを書き出す／ドラッグ」をつかんで DAW のトラックへ引っぱると、演奏を渡せます。Mac と Linux ではファイルに保存してから読み込みます。
+
 ## VST3 からの MIDI 出力
 
 「連携」タブの「DAWへ送るMIDI」で、送らない／コードだけ／演奏と曲もすべて、を選びます。
