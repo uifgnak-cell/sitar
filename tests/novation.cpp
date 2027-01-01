@@ -7,7 +7,7 @@ using namespace st; static double T(){timespec t;clock_gettime(CLOCK_MONOTONIC,&
 int ok=0,bad=0,found=0; static int ed[3]; static std::vector<unsigned char> dragged;
 #define CK(x) do{if(x)ok++;else{bad++;printf("NG %d %s\n",__LINE__,#x);}}while(0)
 int main(int c,char**v){int w=atoi(v[1]),h=atoi(v[2]);bool plug=atoi(v[3]);
- const char* nm[][2]={{"Launchkey MK4 49 MIDI","1"},{"LKMK3 MIDI","1"},{"Launchkey Mini MK3","1"},{"MIDIIN2 (LKMK3 MIDI)","1"},{"Launch Control XL","2"},{"Launch Control XL MK2","2"},{"LCXL3 1 MIDI","3"},{"Launch Control XL 3","3"},{"Launch Control","4"},{"LC3 1 MIDI","5"},{"Launch Control 3 MIDI","5"},{"Launchpad Mini MK3","0"},{"USB MIDI キーボード","0"},{"","0"}};
+ const char* nm[][2]={{"Launchkey MK4 49 MIDI","1"},{"LKMK3 MIDI","1"},{"Launchkey Mini MK3","1"},{"MIDIIN2 (LKMK3 MIDI)","1"},{"Launch Control XL","2"},{"Launch Control XL MK2","2"},{"LCXL3 1 MIDI","3"},{"Launch Control XL 3","3"},{"Launch Control","4"},{"LC3 1 MIDI","5"},{"LC3","5"},{"Launch Control MK3","5"},{"LCXL3 In","3"},{"Launch Control 3 MIDI","5"},{"Launchpad Mini MK3","0"},{"USB MIDI キーボード","0"},{"","0"}};
  for(auto&n:nm)CK(devOf(n[0])==atoi(n[1]));
  // 1 機種の中で 同じ CC・同じつまみが 重ならない。全つまみの行き先が正しい範囲
  for(int d=1;d<DV_COUNT;d++){int use[200]={0},n=0;for(int k=0;k<128;k++){int r=devCC(d,k);if(r<0)continue;n++;CK(r<P_COUNT||(r>=100&&r<116));use[r]++;}for(int i=0;i<200;i++)CK(use[i]<=(d==DV_LK&&i==P_VOLUME?2:1));printf("%s: %d\n",kDevNames[d],n);}
@@ -28,6 +28,10 @@ int main(int c,char**v){int w=atoi(v[1]),h=atoi(v[2]);bool plug=atoi(v[3]);
  found=1<<DV_XL2;a->scanDev();send(2,0x90,57,127);if(plug)CK(k->btnPad==-1);else CK(k->btnPad==4);send(2,0x80,57,0);
  // 2 台のとき: チャンネルで見分ける
  CK(devPick(1<<DV_LK|1<<DV_XL3,0,21)==P_JAWARI);CK(devPick(1<<DV_LK|1<<DV_XL3,15,21)==P_ROOT);CK(devPick(1<<DV_XL3,0,21)==P_ROOT);
+ // Launchkey MK3 + Launch Control 3: 24 個のつまみが重ならない
+ {int m=1<<DV_LK|1<<DV_LC3;bool s[P_COUNT]={};for(int q=21;q<29;q++){int r=devPick(m,0,q);CK(r>=0&&!s[r]);s[r]=true;}for(int q=13;q<29;q++){int r=devPick(m,15,q);CK(r>=0&&!s[r]);s[r]=true;CK(devPick(m,0,q,true)==r);}
+  found=m;a->scanDev();CK(!k->flat);send(5,0xBF,21,127);CK(a->P(P_ROOT)==11);send(5,0xBF,13,127);CK(a->P(P_RELEASE)==100);storef(k->e.p[P_JAWARI],0);send(1,0xB0,21,127);CK(a->P(P_JAWARI)==100&&a->P(P_ROOT)==11);send(5,0xBF,40,127);CK(k->btnPad==3);send(5,0xBF,40,0);CK(!k->cho.on);a->tab=3;shot("pair");a->tab=0;a->setLearn(true);shot("pairlearn");a->setLearn(false);
+  if(plug){send(5,0xB0,14,0);CK(k->flat);send(5,0xB0,21,0);CK(a->P(P_ROOT)==0);k->flat=false;}}
  // 自分で割り当てたものが優先。使わない設定
  found=1<<DV_LK;a->scanDev();k->ccMap[21]=P_REVERB;storef(k->e.p[P_JAWARI],50);send(1,0xB0,21,127);CK(a->P(P_REVERB)==100&&a->P(P_JAWARI)==50);k->ccMap[21]=-1;
  k->devSel=1;send(1,0xB0,21,0);CK(a->P(P_JAWARI)==50);Vec<unsigned char>st;k->devSel=3;a->saveState(st);k->devSel=0;CK(a->loadState(st.d,st.n)&&k->devSel==3);send(0,0xB0,77,0);CK(a->P(P_VOLUME)==-40);k->devSel=0;

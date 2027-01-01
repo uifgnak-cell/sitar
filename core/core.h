@@ -40,7 +40,7 @@ struct Core {
     signed char ccMap[128]; int lastCC = -1; bool learning = false;
     // Novation の自動割り当て。devSel 0 自動 1 使わない 2〜 機種を固定
     Pad pads[8] = {{0, CH_MAJ}, {9, CH_MIN}, {5, CH_MAJ}, {7, CH_7}, {2, CH_MIN}, {4, CH_MIN}, {0, CH_ADD9}, {7, CH_SUS4}};
-    int devSel = 0, devFound = 0; signed char btnPad = -1; unsigned char touched[P_COUNT] = {};
+    int devSel = 0, devFound = 0; bool flat = false; signed char btnPad = -1; unsigned char touched[P_COUNT] = {};
     int devMask(int dev) const { int s = __atomic_load_n(&devSel, __ATOMIC_RELAXED); return s == 1 ? 0 : s >= 2 ? 1 << (s - 1) : dev >= 0 ? (dev ? 1 << dev : 0) : __atomic_load_n(&devFound, __ATOMIC_RELAXED); }
     void ctlSet(int id, float v) { storef(e.p[id], v); __atomic_store_n(&touched[id], (unsigned char)1, __ATOMIC_RELEASE); }
     void button(int b, bool dn, float vel) {
@@ -51,7 +51,8 @@ struct Core {
     // 自動割り当てで使ったら true。dev: 0 以上 = どの機種から来たか、-1 = 不明 (DAW 経由)
     bool novation(int h, int ch, int d1, int d2, int dev) {
         int m = devMask(dev); if (!m) return false;
-        if (h == 0xB0) { if (learning || (d1 < 120 && ccMap[d1] >= 0)) return false; int r = devPick(m, ch, d1); if (r < 0) return false; if (r >= B_PAD) button(r, d2 > 0, .85f); else ctlSet(r, paramFromNorm(r, d2 / 127.f)); return true; }
+        if (h == 0xB0) { if (learning || (d1 < 120 && ccMap[d1] >= 0)) return false; if (dev < 0 && ch != 15 && (m >> DV_LC3 & 1) && d1 >= 13 && d1 < 21) flat = true;   // Launch Control 3 の信号がチャンネル 16 以外で届いた = まとめられている
+            int r = dev > 0 && !(devSel >= 2) ? devCC(dev, d1, devPair(__atomic_load_n(&devFound, __ATOMIC_RELAXED))) : devPick(m, ch, d1, flat); if (r < 0) return false; if (r >= B_PAD) button(r, d2 > 0, .85f); else ctlSet(r, paramFromNorm(r, d2 / 127.f)); return true; }
         if (h != 0x90 && h != 0x80) return false; for (int d = 1; d < DV_COUNT; d++) if (m >> d & 1) { if (d == DV_XL2 && dev != d) continue;   // 音符のボタンは、機器と直接つながっているときだけ
             int r = devNote(d, ch, d1); if (r >= 0) { button(r, h == 0x90 && d2, d2 / 127.f); return true; } } return false; }
     static bool ccOk(int c) { return c < 120 && c != 0 && c != 6 && c != 32 && c != 38 && c != 64 && !(c >= 98 && c <= 101); }

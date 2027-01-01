@@ -26,5 +26,5 @@ int main(int,char**a){std::string er;auto m=VST3::Hosting::Module::create(a[1],e
  on=off=0;pk=0;run(9,-1,0,40,true,20);CK(on==5&&pk>.01f);run(9,-1,0,40,false,20);CK(off==on);printf("pad chord on %d off %d peak %.2f\n",on,off,pk);
  setDev(3);run(0,77,0,-1,0,1);CK(val("volume")==-40);run(0,13,0,-1,0,1);CK(val("jawari")==0);run(0,49,1,-1,0,1);CK(val("bend")==12);
  setDev(4);run(15,5,1,-1,0,1);CK(val("volume")==6);run(15,6,1,-1,0,1);CK(val("taraf")==100);run(0,6,0,-1,0,1);CK(val("taraf")==0);run(15,21,1,-1,0,1);CK(val("root")==11);on=0;run(15,37,1,-1,0,12);CK(on>0);run(15,37,0,-1,0,4);
- setDev(5);run(0,41,1,-1,0,1);CK(val("release")==100);setDev(6);run(15,13,1,-1,0,1);CK(val("jawari")==100);run(15,28,0,-1,0,1);CK(val("strumtime")==0);
+ setDev(5);run(0,41,1,-1,0,1);CK(val("release")==100);setDev(6);run(15,13,1,-1,0,1);CK(val("jawari")==100);run(15,28,0,-1,0,1);CK(val("strumtime")==0);on=0;run(15,37,1,-1,0,12);CK(on>0);run(15,37,0,-1,0,4);
  setDev(1);run(0,21,0,-1,0,1);CK(val("jawari")==100);ap->setProcessing(false);c->setActive(false);ec=nullptr;c->terminate();printf("ok %d bad %d\n",ok,bad);return bad;}

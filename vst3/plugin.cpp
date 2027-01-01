@@ -89,6 +89,7 @@ public:
     static FUnknown* createInstance(void*) { return (IAudioProcessor*)new SitarPlugin; }
     tresult PLUGIN_API initialize(FUnknown* c) override {
         tresult r = SingleComponentEffect::initialize(c); if (r != kResultOk) return r; addAudioOutput(STR16("Stereo Out"), SpeakerArr::kStereo); addEventInput(STR16("MIDI In"), 16); addEventOutput(STR16("MIDI Out"), 16); core->sendOut = true;
+        { FUnknownPtr<IHostApplication> ha(c); String128 w = {}; if (ha && ha->getName(w) == kResultOk) { char b[128]; int i = 0; for (; i < 127 && w[i]; i++) b[i] = w[i] < 128 ? (char)w[i] : '?'; b[i] = 0; core->flat = st::has(b, "ableton"); } }
         app->scanDev();
         for (int o = 0; o < st::P_COUNT; o++) { const int i = st::kShowOrder[o]; const st::ParamDef& d = st::kParams[i]; String128 t, u; UString(t, 128).fromAscii(""); str(t, d.name); str(u, d.unit);
             if (d.labels) { auto* p = new StringListParameter(t, (ParamID)i, nullptr, ParameterInfo::kCanAutomate | ParameterInfo::kIsList); for (int k = 0; k <= d.steps; k++) { String128 s; str(s, d.labels[k]); p->appendString(s); } p->getInfo().defaultNormalizedValue = st::paramNorm(i, d.def); p->setNormalized(st::paramNorm(i, d.def)); parameters.addParameter(p); }
@@ -170,5 +171,5 @@ tresult PLUGIN_API SitarView::removed() {
 tresult PLUGIN_API SitarView::onSize(ViewRect* r) { if (!r) return kInvalidArgument; view.resize(r->getWidth(), r->getHeight()); return CPluginView::onSize(r); }
 
 BEGIN_FACTORY_DEF("Sitar", "", "")
-DEF_CLASS2(INLINE_UID_FROM_FUID(kUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "Sitar", 0, PlugType::kInstrumentSynth, "1.2.0", kVstVersionString, SitarPlugin::createInstance)
+DEF_CLASS2(INLINE_UID_FROM_FUID(kUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "Sitar", 0, PlugType::kInstrumentSynth, "1.2.1", kVstVersionString, SitarPlugin::createInstance)
 END_FACTORY

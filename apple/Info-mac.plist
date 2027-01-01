@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Sitar</string><key>CFBundleDisplayName</key><string>Sitar</string><key>CFBundleExecutable</key><string>Sitar</string>
 <key>CFBundleIdentifier</key><string>jp.sitar.ongen.mac</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleShortVersionString</key><string>1.2.0</string><key>CFBundleVersion</key><string>6</string><key>CFBundleIconFile</key><string>Sitar</string><key>CFBundleDevelopmentRegion</key><string>ja</string>
+<key>CFBundleShortVersionString</key><string>1.2.1</string><key>CFBundleVersion</key><string>7</string><key>CFBundleIconFile</key><string>Sitar</string><key>CFBundleDevelopmentRegion</key><string>ja</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string><key>NSHighResolutionCapable</key><true/><key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSLocalNetworkUsageDescription</key><string>同じネットワークの機器とOSCで連携するために使います。</string>
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>MIDI</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>public.midi-audio</string></array></dict></array>
