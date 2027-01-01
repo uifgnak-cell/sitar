@@ -42,7 +42,7 @@ inline std::string safeName(const char* s) { std::string r; for (; *s; s++) r +=
 
 // ファイル選択。Linux は zenity / kdialog を別スレッドで呼び、結果は poll() で受け取る
 struct Files {
-    App* app = nullptr; void* owner = nullptr; std::mutex mu; bool busy = false, doneOpen = false, doneSave = false; std::string path, name, note; std::vector<unsigned char> data; std::thread th;
+    App* app = nullptr; void* owner = nullptr; std::mutex mu; bool dragging = false, busy = false, doneOpen = false, doneSave = false; std::string path, name, note; std::vector<unsigned char> data; std::thread th;
     ~Files() { if (th.joinable()) th.join(); }
     void openPath(const std::string& p) { std::vector<unsigned char> d; if (!readAll(p, d)) app->toast("ファイルを読めませんでした"); else app->fileOpened(d.data(), (int)d.size(), p.c_str()); }
     void saved(const std::string& p, bool ok) { char b[320]; size_t k = p.find_last_of("/\\"); snprintf(b, sizeof b, ok ? "「%.80s」に保存しました" : "「%.80s」に保存できませんでした", p.c_str() + (k == std::string::npos ? 0 : k + 1)); app->toast(b); }

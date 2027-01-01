@@ -2,6 +2,7 @@
 #pragma once
 #include "engine.h"
 #include "song.h"
+#include "novation.h"
 namespace st {
 enum CmdType : unsigned char { C_MIDI, C_NOTE, C_NOTEOFF, C_BEND, C_CHORD, C_CHORDOFF, C_CHIK, C_TARAF, C_PLAY, C_STOP, C_SEEK, C_REC, C_PANIC, C_SONG, C_TEMPO };
 struct Cmd { CmdType t; unsigned char a, b, c; float f; int i; void* p; };
@@ -11,6 +12,7 @@ constexpr int kChordChan = 40, kTouchChan = 32;
 struct OutMsg { unsigned char st, d1, d2, src; double t; };   // src 0 コード 1 演奏 2 曲。t はサンプル位置
 struct RecMsg { int tick; unsigned char st, d1, d2; };
 
+struct Pad { unsigned char root, type; };
 struct Core {
     Engine e;
     Ring<Cmd, 512> ui, midi, net;
@@ -36,6 +38,22 @@ struct Core {
     unsigned char outOn[16][128];      // 外へ送って、まだ止めていない音 (src + 1)
     int curAt = 0; unsigned char outMode = 1;   // プラグインの MIDI 出力 0 なし 1 コードだけ 2 すべて
     signed char ccMap[128]; int lastCC = -1; bool learning = false;
+    // Novation の自動割り当て。devSel 0 自動 1 使わない 2〜 機種を固定
+    Pad pads[8] = {{0, CH_MAJ}, {9, CH_MIN}, {5, CH_MAJ}, {7, CH_7}, {2, CH_MIN}, {4, CH_MIN}, {0, CH_ADD9}, {7, CH_SUS4}};
+    int devSel = 0, devFound = 0; signed char btnPad = -1; unsigned char touched[P_COUNT] = {};
+    int devMask(int dev) const { int s = __atomic_load_n(&devSel, __ATOMIC_RELAXED); return s == 1 ? 0 : s >= 2 ? 1 << (s - 1) : dev >= 0 ? (dev ? 1 << dev : 0) : __atomic_load_n(&devFound, __ATOMIC_RELAXED); }
+    void ctlSet(int id, float v) { storef(e.p[id], v); __atomic_store_n(&touched[id], (unsigned char)1, __ATOMIC_RELEASE); }
+    void button(int b, bool dn, float vel) {
+        if (b < B_PATTERN) { int i = b - B_PAD; if (dn) { int r = pads[i].root; chordOn(9100 + i, r + (r >= 9 ? 36 : 48), pads[i].type, vel); btnPad = (signed char)i; } else { chordOff(9100 + i); if (btnPad == i) btnPad = -1; } }
+        else if (!dn) return; else if (b < B_CHIK) ctlSet(P_PATTERN, (float)(b - B_PATTERN));
+        else if (b < B_ONE) { int n = b == B_CHIK ? 24 : 26; playNote(n, vel, kChordChan); stopNote(n, kChordChan); }
+        else ctlSet(P_CHORDMODE, e.p[P_CHORDMODE] > .5f ? 0.f : 1.f); }
+    // 自動割り当てで使ったら true。dev: 0 以上 = どの機種から来たか、-1 = 不明 (DAW 経由)
+    bool novation(int h, int ch, int d1, int d2, int dev) {
+        int m = devMask(dev); if (!m) return false;
+        if (h == 0xB0) { if (learning || (d1 < 120 && ccMap[d1] >= 0)) return false; int r = devPick(m, ch, d1); if (r < 0) return false; if (r >= B_PAD) button(r, d2 > 0, .85f); else ctlSet(r, paramFromNorm(r, d2 / 127.f)); return true; }
+        if (h != 0x90 && h != 0x80) return false; for (int d = 1; d < DV_COUNT; d++) if (m >> d & 1) { if (d == DV_XL2 && dev != d) continue;   // 音符のボタンは、機器と直接つながっているときだけ
+            int r = devNote(d, ch, d1); if (r >= 0) { button(r, h == 0x90 && d2, d2 / 127.f); return true; } } return false; }
     static bool ccOk(int c) { return c < 120 && c != 0 && c != 6 && c != 32 && c != 38 && c != 64 && !(c >= 98 && c <= 101); }
     Core() { memset(outOn, 0, sizeof outOn); memset(ccMap, -1, sizeof ccMap); memset(lit, 0, sizeof lit); memset(cho.act, 0, sizeof cho.act); chanReset(); }
     void chanReset() { for (int i = 0; i < 16; i++) seqRange[i] = -1; for (int i = 0; i < 48; i++) rpn[i] = 0x3FFF; }
@@ -93,13 +111,13 @@ struct Core {
         else if (c == 120 || c == 123) e.allOff(c == 120, chan, chan + 1);
     }
     // chan 0-15: 曲, 16-31: 外部 MIDI
-    void midiMsg(int st, int d1, int d2, int base, bool seq) {
-        int h = st & 0xF0, c = (st & 15) + base;
+    void midiMsg(int st, int d1, int d2, int base, bool seq, int dev = -1) {
+        int h = st & 0xF0, c = (st & 15) + base; if (!seq && novation(h, st & 15, d1, d2, dev)) return;
         if (h == 0x90 && d2) { if (seq) { e.noteOn(d1, d2 / 127.f, c); report(st, d1, d2, 2); } else liveNote(d1, d2 / 127.f, c); }
         else if (h == 0x80 || h == 0x90) { if (seq) { e.noteOff(d1, c); report(st, d1, 0, 2); } else liveOff(d1, c); }
         else {
             if (h == 0xE0) { float r = seq && seqRange[c & 15] > 0 ? seqRange[c & 15] : e.p[P_BEND]; e.bend[c] = ((d2 << 7 | d1) - 8192) / 8192.f * r; if (!seq) { int v = clampv((int)(8192 + e.bend[c] / 12.f * 8191), 0, 16383); live(0xE0, v & 127, v >> 7, c & 15); } else report(st, d1, d2, 2); }
-            else if (h == 0xB0 && !seq && (learning || ccMap[d1] >= 0) && ccOk(d1)) { __atomic_store_n(&lastCC, d1, __ATOMIC_RELAXED); if (!learning) storef(e.p[(int)ccMap[d1]], paramFromNorm(ccMap[d1], d2 / 127.f)); }
+            else if (h == 0xB0 && !seq && (learning || ccMap[d1] >= 0) && ccOk(d1)) { __atomic_store_n(&lastCC, d1, __ATOMIC_RELAXED); if (!learning) ctlSet(ccMap[d1], paramFromNorm(ccMap[d1], d2 / 127.f)); }
             else if (h == 0xB0) { cc(c, d1, d2, seq); if (seq) report(st, d1, d2, 2); else live(0xB0, d1, d2, c & 15); }
         }
     }
@@ -120,7 +138,7 @@ struct Core {
     void stop() { playing = false; recording = false; seqOff(); }
     void run(const Cmd& c) {
         switch (c.t) {
-        case C_MIDI: if (c.a >= 0xF8) clockMsg(c.a); else midiMsg(c.a, c.b, c.c, 16, false); break;
+        case C_MIDI: if (c.a >= 0xF8) clockMsg(c.a); else midiMsg(c.a, c.b, c.c, 16, false, c.i); break;
         case C_NOTE: liveNote(c.a, c.f, c.c); break;
         case C_NOTEOFF: liveOff(c.a, c.c); break;
         case C_BEND: setBend(c.c, c.f); break;

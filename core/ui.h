@@ -12,12 +12,13 @@ struct Plat {
     void (*paramEdit)(void*, int id, int phase, float v) = nullptr;                       // 0 開始 1 変更 2 終了
     void (*netConfig)(void*) = nullptr; void (*localIp)(void*, char*, int) = nullptr;
     double (*nowMs)() = nullptr;
+    int (*devScan)(void*) = nullptr;                                                      // つながっている Novation 機器 (1 << Dev の和)
+    bool (*dragFile)(void*, const char* name, const unsigned char*, int) = nullptr;        // 書き出した MIDI を DAW へ引きずる
 };
-struct Pad { unsigned char root, type; };
 enum { T_BG = 0xFF10282A, T_PANEL = 0xFF183A3B, T_UP = 0xFF235051, T_INK = 0xFFF4EAD4, T_SUB = 0xFFA3BDB2, T_GOLD = 0xFFF2A71F, T_RED = 0xFFE4573D, T_BRASS = 0xFFDDB662, T_DARK = 0xFF0B1D1F };
 enum ZoneT { Z_NONE, Z_KNOB, Z_BTN, Z_PAD, Z_NECK, Z_KEYS, Z_TEMPO, Z_SEEK, Z_POPBG, Z_POPITEM, Z_CHOICE, Z_EGRID, Z_EKEYS, Z_ERULER, Z_EBAR, Z_EVEL };
 enum Act { A_TAB, A_PLAY, A_REC, A_PANIC, A_MENU, A_TOGGLE, A_VIEW, A_OCT, A_CHIK, A_TARAF, A_OPEN, A_SMID, A_SWAV, A_NEW, A_UNDO, A_LOOP, A_METRO, A_TRACK, A_RATE, A_BITS, A_NORM, A_LATCH, A_CLOCK, A_OSCIN, A_OSCOUT, A_IPKEY, A_SYNC, A_CANCEL, A_PRESETSTEP, A_TRSCROLL, A_EDIT, A_ETOOL, A_EUNDO, A_EREDO, A_EDEL, A_EZOOM, A_LEARN, A_UNLEARN, A_UNLEARNALL, A_OUTMODE, A_BPMKEY };
-enum Menu { M_NONE, M_PARAM, M_PRESET, M_MIN, M_MOUT, M_IP, M_ETRACK, M_ESNAP, M_BPM };
+enum Menu { M_NONE, M_PARAM, M_PRESET, M_MIN, M_MOUT, M_IP, M_ETRACK, M_ESNAP, M_BPM, M_DEV };
 struct Zone { float x, y, w, h; ZoneT t; int a, b; };
 struct Ptr { bool on = false; Zone z; float x0, y0, x, y, v0; int note = -1, chan = 0, base = 0; bool moved = false; };
 
@@ -26,7 +27,7 @@ struct App {
     Core* core; Plat pl; Fonts font; Canvas cv, neck; Vec<Col> neckPx;
     Vec<Zone> zones; Ptr ptr[10];
     float W = 1100, H = 560; int tab = 0; bool keysView = false; int oct = 0; bool latch = false; int latchPad = -1;
-    Pad pads[8] = {{0, CH_MAJ}, {9, CH_MIN}, {5, CH_MAJ}, {7, CH_7}, {2, CH_MIN}, {4, CH_MIN}, {0, CH_ADD9}, {7, CH_SUS4}}; int sel = 0, padLit = -1;
+    Pad* pads; int sel = 0, padLit = -1;
     Song song; char songName[96] = "新しい曲"; float tempo = 100; bool loop = false, metro = false, recOn = false; Vec<RecMsg> recBuf; int trScroll = 0;
     int wavRate = 48000, wavBits = 24; bool wavNorm = true; RenderJob job; int preset = 0;
     int midiIn = 0, midiOut = 0; bool clockIn = false, oscIn = true, oscOut = false; char ip[24] = "127.0.0.1"; int portIn = 9000, portOut = 9001; char lastMsg[64] = "";
@@ -34,7 +35,8 @@ struct App {
     char msg[160] = ""; double msgT = -1e9, now = 0; bool dirty = true; float neckKey = -1; float ph = 0, pull = 0; int pullFret = -1; double lastTap = 0; int lastTapParam = -1; float hx = -1, hy = -1; bool wasPlaying = false; float shownPeak = 0;
     unsigned char keyHeld[256]; float ctl = 0; bool quiet = true; float pHash = 0; char bpmTxt[8] = ""; bool bpmFresh = true; bool learn = false; int learnSel = -1; double midiT = -1e9;
 
-    App(Core* c, const Plat& p) : core(c), pl(p) { memset(keyHeld, 0, sizeof keyHeld); font.init(); if (p.plugin) oscIn = false; publish(false); }
+    int devNew = 0; double devT = -1e9, touchT[P_COUNT] = {}; signed char btnWas = -1;
+    App(Core* c, const Plat& p) : pads(c->pads), core(c), pl(p) { memset(keyHeld, 0, sizeof keyHeld); font.init(); if (p.plugin) oscIn = false; publish(false); }
     ~App() { clearHist(); job.end(); }
     float P(int i) const { return loadf(core->e.p[i]); }
     void setP(int i, float v) { storef(core->e.p[i], v); if (pl.paramEdit) pl.paramEdit(pl.ctx, i, 1, v); dirty = true; }
@@ -50,8 +52,14 @@ struct App {
         stopRec(); edit = false; song = s; tempo = song.tempo[0].bpm; const char* q = name; for (const char* p = name; *p; p++) if (*p == '/' || *p == '\\') q = p + 1; snprintf(songName, sizeof songName, "%s", q); char* dot = strrchr(songName, '.'); if (dot) *dot = 0; if (!validUtf8(songName)) snprintf(songName, sizeof songName, "読み込んだ曲");
         trScroll = 0; publish(false); tab = 2; char b[160]; snprintf(b, sizeof b, "「%.90s」を読み込みました", songName); toast(b);
     }
+    // Novation 機器をさがす
+    void scanDev() { devT = now; if (!pl.devScan) return; int m = pl.devScan(pl.ctx), add = m & ~core->devFound; if (m != core->devFound) dirty = true; __atomic_store_n(&core->devFound, m, __ATOMIC_RELAXED); if (add && !core->devSel) for (int d = 1; d < DV_COUNT; d++) if (add >> d & 1) devNew = d; }
+    int devShow() const { if (core->devSel == 1) return 0; if (core->devSel >= 2) return core->devSel - 1; for (int d = 1; d < DV_COUNT; d++) if (core->devFound >> d & 1) return d; return 0; }
+    // 機器で動かしたつまみを DAW に伝える (オートメーションの記録用)
+    void tellHost() { for (int i = 0; i < P_COUNT; i++) { if (__atomic_exchange_n(&core->touched[i], (unsigned char)0, __ATOMIC_ACQUIRE)) { if (!touchT[i] && pl.paramEdit) pl.paramEdit(pl.ctx, i, 0, P(i)); touchT[i] = now; if (pl.paramEdit) pl.paramEdit(pl.ctx, i, 1, P(i)); dirty = true; } else if (touchT[i] && now - touchT[i] > 400) { touchT[i] = 0; if (pl.paramEdit) pl.paramEdit(pl.ctx, i, 2, P(i)); } } }
     bool empty() const { return song.ev.n == 0; }
     void exportMidi() { if (empty()) { toast("まだ音符がありません。録音するかMIDIを開いてください"); return; } Vec<unsigned char> o; song.save(o, tempo / song.tempo[0].bpm, true, songName); char f[128]; snprintf(f, sizeof f, "%s.mid", songName); pl.saveFile(pl.ctx, f, "audio/midi", o.d, o.n); }
+    void dragMidi() { if (empty()) { toast("まだ音符がありません。録音するかMIDIを開いてください"); return; } Vec<unsigned char> o; song.save(o, tempo / song.tempo[0].bpm, true, songName); char f[128]; snprintf(f, sizeof f, "%s.mid", songName); pl.dragFile(pl.ctx, f, o.d, o.n); }
     void exportWav() { if (empty()) { toast("まだ音符がありません。録音するかMIDIを開いてください"); return; } if (song.seconds(song.endTick(), tempo / song.tempo[0].bpm) > 1200) { toast("書き出せるのは20分までです"); return; } float p[P_COUNT]; for (int i = 0; i < P_COUNT; i++) p[i] = P(i); job.begin(song, tempo / song.tempo[0].bpm, p, wavRate); dirty = true; }
     void pullRec() { RecMsg m; while (core->rec.pop(m)) recBuf.push(m); }
     void stopRec() {
@@ -74,7 +82,7 @@ struct App {
         const char* k[] = {"ui_tempo", "ui_loop", "ui_metro", "ui_keys", "ui_oct", "ui_preset", "ui_rate", "ui_bits", "ui_norm", "ui_oscin", "ui_oscout", "ui_clock", "ui_sync", "ui_latch"};
         float v[] = {tempo, (float)loop, (float)metro, (float)keysView, (float)oct, (float)preset, (float)wavRate, (float)wavBits, (float)wavNorm, (float)oscIn, (float)oscOut, (float)clockIn, (float)core->followHost, (float)latch};
         for (int i = 0; i < 14; i++) { snprintf(b, sizeof b, "%s=%.4f\n", k[i], (double)v[i]); put(b); }
-        snprintf(b, sizeof b, "ip:%s\nname:%s\nui_out=%d\n", ip, songName, core->outMode); put(b);
+        snprintf(b, sizeof b, "ip:%s\nname:%s\nui_out=%d\nui_dev=%d\n", ip, songName, core->outMode, core->devSel); put(b);
         for (int i = 0; i < 128; i++) if (core->ccMap[i] >= 0) { snprintf(b, sizeof b, "ccmap%d=%s\n", i, kParams[(int)core->ccMap[i]].key); put(b); }
         if (song.ev.n) { Vec<unsigned char> m; song.save(m, 1, false, songName); put("offtracks="); for (int i = 0; i < song.tr.n; i++) put(song.tr[i].on ? "0" : "1"); snprintf(b, sizeof b, "\nsong=%d\n", m.n); put(b); o.append(m.d, m.n); } }
     bool loadState(const unsigned char* d, int n) {
@@ -84,7 +92,7 @@ struct App {
             char* e = strchr(ln, '='); if (!e) continue; *e++ = 0; if (!strcmp(ln, "offtracks")) { snprintf(off, sizeof off, "%.70s", e); continue; } if (!strncmp(ln, "ccmap", 5)) { int c = (int)atof(ln + 5); if (c >= 0 && c < 128 && Core::ccOk(c)) for (int p = 0; p < P_COUNT; p++) if (!strcmp(e, kParams[p].key)) core->ccMap[c] = (signed char)p; continue; } float v = (float)atof(e);
             if (!strcmp(ln, "song")) { int m = (int)v; if (m > 0 && m <= n - i && !s.load(d + i, m)) has = true; break; }
             if (!strncmp(ln, "pad", 3) && ln[3] >= '0' && ln[3] < '8') { int q = clampv((int)v, 0, 1111); pads[ln[3] - '0'] = Pad{(unsigned char)(q / 100), (unsigned char)clampv(q % 100, 0, CH_TYPES - 1)}; continue; }
-            if (!strncmp(ln, "ui_", 3)) { const char* q = ln + 3; if (!strcmp(q, "tempo")) tp = clampv(v, 20.f, 400.f); else if (!strcmp(q, "loop")) loop = v > .5f; else if (!strcmp(q, "metro")) metro = v > .5f; else if (!strcmp(q, "keys")) keysView = v > .5f; else if (!strcmp(q, "oct")) oct = clampv((int)v, -2, 2); else if (!strcmp(q, "preset")) preset = clampv((int)v, 0, kPresetCount - 1); else if (!strcmp(q, "rate")) wavRate = v > 9e4f ? 96000 : v > 47e3f ? 48000 : 44100; else if (!strcmp(q, "bits")) wavBits = v > 30 ? 32 : v > 20 ? 24 : 16; else if (!strcmp(q, "norm")) wavNorm = v > .5f; else if (!strcmp(q, "oscin")) oscIn = v > .5f; else if (!strcmp(q, "oscout")) oscOut = v > .5f; else if (!strcmp(q, "clock")) clockIn = v > .5f; else if (!strcmp(q, "sync")) core->followHost = v > .5f; else if (!strcmp(q, "latch")) latch = v > .5f; else if (!strcmp(q, "out")) core->outMode = (unsigned char)clampv((int)v, 0, 2); continue; }
+            if (!strncmp(ln, "ui_", 3)) { const char* q = ln + 3; if (!strcmp(q, "tempo")) tp = clampv(v, 20.f, 400.f); else if (!strcmp(q, "loop")) loop = v > .5f; else if (!strcmp(q, "metro")) metro = v > .5f; else if (!strcmp(q, "keys")) keysView = v > .5f; else if (!strcmp(q, "oct")) oct = clampv((int)v, -2, 2); else if (!strcmp(q, "preset")) preset = clampv((int)v, 0, kPresetCount - 1); else if (!strcmp(q, "rate")) wavRate = v > 9e4f ? 96000 : v > 47e3f ? 48000 : 44100; else if (!strcmp(q, "bits")) wavBits = v > 30 ? 32 : v > 20 ? 24 : 16; else if (!strcmp(q, "norm")) wavNorm = v > .5f; else if (!strcmp(q, "oscin")) oscIn = v > .5f; else if (!strcmp(q, "oscout")) oscOut = v > .5f; else if (!strcmp(q, "clock")) clockIn = v > .5f; else if (!strcmp(q, "sync")) core->followHost = v > .5f; else if (!strcmp(q, "latch")) latch = v > .5f; else if (!strcmp(q, "dev")) core->devSel = clampv((int)v, 0, (int)DV_COUNT); else if (!strcmp(q, "out")) core->outMode = (unsigned char)clampv((int)v, 0, 2); continue; }
             for (int p = 0; p < P_COUNT; p++) if (!strcmp(ln, kParams[p].key)) storef(core->e.p[p], clampv(v, kParams[p].lo, kParams[p].hi)); }
         song.reset(100); if (has) { song = s; for (int t = 0; t < song.tr.n && off[t]; t++) song.tr[t].on = off[t] != '1'; for (int t = 0; t < song.tr.n; t++) song.tr[t].rec = !strncmp(song.tr[t].name, "録音 ", 7); }
         tempo = tp; core->followClock = clockIn; publish(false); return true; }
@@ -94,6 +102,8 @@ struct App {
         double t = pl.nowMs ? pl.nowMs() : now + 33; float dt = (float)clampv(t - now, 1.0, 100.0); now = t; void* g; while (core->trash.pop(g)) delete (Song*)g;
         pullRec(); bool playing = core->dispPlay; if (recOn && wasPlaying && !playing) stopRec(); if (playing != wasPlaying) dirty = true; wasPlaying = playing;
         if (clockIn || (pl.plugin && core->followHost)) { float b = loadf(core->dispBpm); if (fabsf(b - tempo) > .05f && b > 19) { tempo = b; dirty = true; } }
+        if (now - devT > 2000) scanDev(); if (devNew && now - msgT > 1500) { char b[128]; snprintf(b, sizeof b, "%s を見つけました。つまみを自動で割り当てました", kDevNames[devNew]); devNew = 0; toast(b); } tellHost();
+        if (core->btnPad != btnWas) { btnWas = core->btnPad; padLit = btnWas; if (btnWas >= 0) sel = btnWas; dirty = true; }
         if (learn && learnSel >= 0) { int c = __atomic_exchange_n(&core->lastCC, -1, __ATOMIC_RELAXED); if (c >= 0) { for (int i = 0; i < 128; i++) if (core->ccMap[i] == learnSel) core->ccMap[i] = -1; core->ccMap[c] = (signed char)learnSel; char b[96]; snprintf(b, sizeof b, "「%s」を CC %d に割り当てました", kParams[learnSel].name, c); toast(b); } }
         if (now - midiT < 400) dirty = true;
         if (job.active) { double t0 = t; bool done = false; do { done = job.step(8); } while (!done && pl.nowMs && pl.nowMs() - t0 < 26); dirty = true;
@@ -120,7 +130,7 @@ struct App {
         cv.fill(lin(act ? 0xFF9A5234 : 0xFF834128, 0xFF3E190F, cx - r * .5f, cy - r, cx + r * .4f, cy + r)); cv.circle(cx, cy, r * .56f, lin(0xFF5B2A1A, 0xFF7E4029, cx, cy - r, cx, cy + r));
         cv.seg(cx + cosf(a) * r * .38f, cy + sinf(a) * r * .38f, cx + cosf(a) * r * .86f, cy + sinf(a) * r * .86f, 3, T_INK);
         char b[32]; paramText(id, P(id), b, sizeof b); txt(act && !learn ? b : d.name, cx, cy + r + 17, 13, act ? (Col)T_GOLD : (Col)T_INK, 1);
-        int cc_ = ccOf(id); if (learn && learnSel == id) cv.arc(cx, cy, r + 9, 2.5f, 0, 2 * kPi, T_INK); if (learn && cc_ >= 0) { snprintf(b, sizeof b, "CC%d", cc_); cv.rrect(cx - 24, cy - 11, 48, 22, 6, solid(T_GOLD)); txt(b, cx, cy, 13, T_DARK, 1); } zone(cx - r - 14, cy - r - 8, 2 * r + 28, 2 * r + 36, Z_KNOB, id, 0); }
+        int cc_ = ccOf(id); bool au = cc_ < 0; if (au) { int dv = devShow(); cc_ = dv ? devCcOf(dv, id) : -1; if (cc_ >= 0 && core->ccMap[cc_] >= 0) cc_ = -1; } if (learn && learnSel == id) cv.arc(cx, cy, r + 9, 2.5f, 0, 2 * kPi, T_INK); if (learn && cc_ >= 0) { snprintf(b, sizeof b, "CC%d", cc_); cv.rrect(cx - 24, cy - 11, 48, 22, 6, solid(au ? (Col)T_SUB : (Col)T_GOLD)); txt(b, cx, cy, 13, T_DARK, 1); } zone(cx - r - 14, cy - r - 8, 2 * r + 28, 2 * r + 36, Z_KNOB, id, 0); }
 
     // ---- 画面全体 ----
     void draw(Col* px, int w, int h, int stride) {
@@ -145,7 +155,7 @@ struct App {
         float mxw = 70, m = clampv(20 * log10f(shownPeak + 1e-5f) / 48 + 1, 0.f, 1.f); r -= mxw + 12; if (r > x + 8) { cv.rrect(r, cy - 3, mxw, 6, 3, solid(T_UP)); if (m > .02f) cv.rrect(r, cy - 3, tmax(6.f, mxw * m), 6, 3, solid(m > .97f ? (Col)T_RED : (Col)T_BRASS)); } }
     void tone(float x, float y, float w, float h) {
         cv.rrect(x, y, w, h, 10, solid(T_PANEL)); float ry = y + 10; 
-        if (learn) { char b[128]; int c = learnSel >= 0 ? ccOf(learnSel) : -1; if (learnSel < 0) snprintf(b, sizeof b, "割り当てたいつまみを選んでください"); else if (c < 0) snprintf(b, sizeof b, "「%s」：MIDI機器のつまみを動かしてください", kParams[learnSel].name); else snprintf(b, sizeof b, "「%s」＝ CC %d　機器を動かすと割り当て直します", kParams[learnSel].name, c);
+        if (learn) { char b[128]; int c = learnSel >= 0 ? ccOf(learnSel) : -1; if (learnSel < 0) snprintf(b, sizeof b, devShow() ? "割り当てたいつまみを選んでください（灰色は %s の自動割り当て）" : "割り当てたいつまみを選んでください", kDevNames[devShow()]); else if (c < 0) snprintf(b, sizeof b, "「%s」：MIDI機器のつまみを動かしてください", kParams[learnSel].name); else snprintf(b, sizeof b, "「%s」＝ CC %d　機器を動かすと割り当て直します", kParams[learnSel].name, c);
             txt(b, x + 16, ry + 17, 14.5f, T_GOLD, 0, w - 330); if (c >= 0) btn(x + w - 300, ry, 76, 34, "解除", A_UNLEARN); btn(x + w - 216, ry, 104, 34, "すべて解除", A_UNLEARNALL); btn(x + w - 104, ry, 92, 34, "完了", A_LEARN, 0, true); }
         else { txt("音色", x + 16, ry + 17, 14, T_SUB); drop(x + 56, ry, 232, 34, kPresets[preset].name, M_PRESET, 0); btn(x + 294, ry, 34, 34, "‹", A_PRESETSTEP, 0); btn(x + 332, ry, 34, 34, "›", A_PRESETSTEP, 1);
         float dx = x + 392; txt("サ", dx, ry + 17, 14, T_SUB); drop(dx + 22, ry, 66, 34, kNoteNames[(int)P(P_ROOT)], M_PARAM, P_ROOT); txt("共鳴弦", dx + 106, ry + 17, 14, T_SUB); drop(dx + 156, ry, 150, 34, kRagaNames[(int)P(P_RAGA)], M_PARAM, P_RAGA); choice(x + w - 162, ry, 150, 34, P_JUST); }
@@ -163,8 +173,8 @@ struct App {
     void slider(float x, float y, float w, float h, int id) { char b[32], c[64]; paramText(id, P(id), b, sizeof b); snprintf(c, sizeof c, "幅 %s", b); cv.rrect(x, y, w, h, 7, solid(T_DARK)); float n = paramNorm(id, P(id)); if (n > .02f) cv.rrect(x, y, tmax(14.f, w * n), h, 7, solid(T_UP)); txt(c, x + w / 2, y + h / 2, 12.5f, T_INK, 1, w - 6); zone(x, y, w, h, Z_KNOB, id, 1); }
     void chip(float x, float y, float w, float h, const char* s, bool on, int kind, int v) { cv.rrect(x, y, w, h, 6, solid(on ? (Col)T_BRASS : hot(x, y, w, h) ? mixc(T_UP, T_INK, .08f) : (Col)T_UP)); txt(s, x + w / 2, y + h / 2, 13, on ? (Col)T_DARK : (Col)T_INK, 1, w - 4); zone(x, y, w, h, Z_CHOICE, 1000 + kind, v); }
     void songTab(float x, float y, float w, float h) {
-        float bw = 176, bh = tmin(38.f, (h - 4 * 6) / 5), g = tmin(8.f, (h - bh * 5) / 4); const char* s[5] = {"MIDIを開く", "MIDIを書き出す", "音声を書き出す", "録音を1つ取り消す", "新しい曲"}; int a[5] = {A_OPEN, A_SMID, A_SWAV, A_UNDO, A_NEW};
-        for (int i = 0; i < 5; i++) btn(x, y + i * (bh + g), bw, bh, s[i], a[i], 0, i == 2, T_GOLD);
+        float bw = 176, bh = tmin(38.f, (h - 4 * 6) / 5), g = tmin(8.f, (h - bh * 5) / 4); const char* s[5] = {"MIDIを開く", pl.dragFile ? "MIDIを書き出す／ドラッグ" : "MIDIを書き出す", "音声を書き出す", "録音を1つ取り消す", "新しい曲"}; int a[5] = {A_OPEN, A_SMID, A_SWAV, A_UNDO, A_NEW};
+        for (int i = 0; i < 5; i++) btn(x, y + i * (bh + g), bw, bh, s[i], a[i], 0, i == 2, T_GOLD, i == 1 && pl.dragFile ? 12.5f : 14.f);
         float px = x + bw + 12, pw = w - bw - 12; cv.rrect(px, y, pw, h, 10, solid(T_PANEL)); px += 14; pw -= 28; float yy = y + 8;
         txt(songName, px, yy + 12, 16, T_INK, 0, pw - 420); double sec = song.seconds(song.endTick(), tempo / song.tempo[0].bpm), ps = song.seconds((int)loadf(core->dispPos), tempo / song.tempo[0].bpm); char b[64]; snprintf(b, sizeof b, "%d:%02d / %d:%02d", (int)ps / 60, (int)ps % 60, (int)sec / 60, (int)sec % 60); txt(b, px + pw - 294, yy + 12, 14, T_SUB, 2); btn(px + pw - 284, yy - 2, 82, 28, "音符を編集", A_EDIT, 0, true, T_GOLD, 13);
         btn(px + pw - 196, yy - 2, 82, 28, "繰り返し", A_LOOP, 0, loop, T_BRASS, 13); btn(px + pw - 108, yy - 2, 108, 28, "メトロノーム", A_METRO, 0, metro, T_BRASS, 13); yy += 32;
@@ -181,16 +191,17 @@ struct App {
         if (recOn) for (int i = 0; i < recBuf.n; i++) if ((recBuf[i].st & 0xF0) == 0x90) { float X = x + w * recBuf[i].tick / end, Y = y + h - (recBuf[i].d1 - lo + 1.f) * h / (hi - lo + 1); cv.rect(X, Y, 3, 3, solid(T_RED)); }
         float X = x + w * clampv(loadf(core->dispPos) / end, 0.f, 1.f); cv.rect(X - 1, y, 2, h, solid(recOn ? (Col)T_RED : (Col)T_INK)); cv.noClip(); }
     void link(float x, float y, float w, float h) {
-        cv.rrect(x, y, w, h, 10, solid(T_PANEL)); x += 16; w -= 32; char b[128]; float row = tmin(44.f, (h - 14) / 5), y0 = y + 7, bh = tmin(34.f, row - 6);
+        cv.rrect(x, y, w, h, 10, solid(T_PANEL)); x += 16; w -= 32; char b[128]; float row = tmin(44.f, (h - 14) / 6), y0 = y + 7, bh = tmin(34.f, row - 6);
+        auto nova = [&](float Y, float lx, float dw_) { char s[160]; devText(core->devSel, s, sizeof s); txt("Novation", x, Y + row / 2, 14.5f, T_INK); drop(x + lx, Y + (row - bh) / 2, dw_, bh, s, M_DEV, 0); int d = devShow(); txt(core->devSel == 1 ? "自動割り当ては使いません" : d ? "つまみとボタンを割り当て済み。番号は「MIDIラーン」で見られます" : "Launchkey と Launch Control をつなぐと自動で割り当てます", x + lx + dw_ + 14, Y + row / 2, 13.5f, d ? (Col)T_GOLD : (Col)T_SUB, 0, w - lx - dw_ - 14); };
         if (pl.plugin) {
             txt("曲の再生をDAWに合わせる", x, y0 + row * .5f, 14.5f, T_INK); btn(x + 260, y0 + (row - bh) / 2, 90, bh, core->followHost ? "オン" : "オフ", A_SYNC, 0, core->followHost);
-            float y1 = y0 + row; txt("DAWへ送るMIDI", x, y1 + row * .5f, 14.5f, T_INK); const char* om[3] = {"送らない", "コードだけ", "演奏と曲もすべて"}; float ox = x + 260; for (int i = 0; i < 3; i++) { float bw = i == 2 ? 140.f : 100.f; btn(ox, y1 + (row - bh) / 2, bw, bh, om[i], A_OUTMODE, i, core->outMode == i, T_GOLD, 13); ox += bw + 8; } y0 += row;
+            float y1 = y0 + row; txt("DAWへ送るMIDI", x, y1 + row * .5f, 14.5f, T_INK); const char* om[3] = {"送らない", "コードだけ", "演奏と曲もすべて"}; float ox = x + 260; for (int i = 0; i < 3; i++) { float bw = i == 2 ? 140.f : 100.f; btn(ox, y1 + (row - bh) / 2, bw, bh, om[i], A_OUTMODE, i, core->outMode == i, T_GOLD, 13); ox += bw + 8; } y0 += row; nova(y0 + row, 260, 300); y0 += row;
             const char* l[4] = {"ノート C1（24）：チカーリー弦をかき鳴らす　　ノート D1（26）：共鳴弦をなでる", "モジュレーション（CC1）：揺れ　　サステイン（CC64）：弦を伸ばす", "ピッチベンド：ミーンド。幅は「音色」タブの「ベンド幅」で設定", ""};
             for (int i = 0; i < 3; i++) txt(l[i], x, y0 + row * (i + 1.5f), 13.5f, T_SUB, 0, w); return; }
         float c2 = x + w * .5f + 10, lw = 104, dw = w * .5f - lw - 14;
         auto dev = [&](bool out, int sel_, char* o) { if (sel_ == 0) snprintf(o, 128, "%s", out ? "使わない" : "すべて受ける"); else { o[0] = 0; if (pl.midiName && sel_ - 1 < pl.midiCount(pl.ctx, out)) pl.midiName(pl.ctx, out, sel_ - 1, o, 128); if (!o[0]) snprintf(o, 128, "使わない"); } };
         float Y = y0; dev(false, midiIn, b); txt("MIDI入力", x, Y + row / 2, 14.5f, T_INK); drop(x + lw, Y + (row - bh) / 2, dw, bh, b, M_MIN, 0); dev(true, midiOut, b); txt("MIDI出力", c2, Y + row / 2, 14.5f, T_INK); drop(c2 + lw, Y + (row - bh) / 2, dw, bh, b, M_MOUT, 0);
-        Y += row; txt("テンポ同期", x, Y + row / 2, 14.5f, T_INK); btn(x + lw, Y + (row - bh) / 2, tmin(dw, 230.f), bh, "MIDIクロックに合わせる", A_CLOCK, 0, clockIn, T_GOLD, 13);
+        Y += row; nova(Y, lw, dw); Y += row; txt("テンポ同期", x, Y + row / 2, 14.5f, T_INK); btn(x + lw, Y + (row - bh) / 2, tmin(dw, 230.f), bh, "MIDIクロックに合わせる", A_CLOCK, 0, clockIn, T_GOLD, 13);
         txt("OSC受信", c2, Y + row / 2, 14.5f, T_INK); snprintf(b, sizeof b, "ポート %d", portIn); btn(c2 + lw, Y + (row - bh) / 2, 118, bh, b, A_OSCIN, 0, oscIn, T_GOLD, 13);
         Y += row; txt("OSC送信", c2, Y + row / 2, 14.5f, T_INK); snprintf(b, sizeof b, "ポート %d", portOut); btn(c2 + lw, Y + (row - bh) / 2, 118, bh, b, A_OSCOUT, 0, oscOut, T_GOLD, 13); snprintf(b, sizeof b, "%s", ip); drop(c2 + lw + 126, Y + (row - bh) / 2, tmax(140.f, dw - 126), bh, b, M_IP, 0);
         char me[64] = ""; if (pl.localIp) pl.localIp(pl.ctx, me, sizeof me); txt("この端末", x, Y + row / 2, 14.5f, T_INK); txt(me[0] ? me : "ネットワークに未接続", x + lw, Y + row / 2, 14.5f, T_BRASS, 0, dw);
@@ -236,9 +247,10 @@ struct App {
         wi = 0; for (int n = lo; wi < 22; n++) { if (black(n)) { bool on = n >= 0 && n < 128 && core->lit[n]; float c = nx0 + wi * ww; if (wi) cv.rrect(c - ww * .29f, ny0, ww * .58f, h * .6f, 3, on ? solid(T_GOLD) : lin(0xFF5A2A1C, 0xFF1E0B07, 0, ny0, 0, ny0 + h * .6f)); } else wi++; } zone(nx0, ny0, nx1 - nx0, h, Z_KEYS); }
 
     // ---- メニュー ----
-    int menuCount() { switch (menu) { case M_PARAM: return kParams[menuParam].steps + 1; case M_PRESET: return kPresetCount; case M_MIN: return 1 + (pl.midiCount ? pl.midiCount(pl.ctx, false) : 0); case M_MOUT: return 1 + (pl.midiCount ? pl.midiCount(pl.ctx, true) : 0); case M_ETRACK: return song.tr.n + (song.tr.n < kMaxTracks); case M_ESNAP: return 9; default: return 0; } }
-    void menuText(int i, char* b, int n) { if (menu == M_ETRACK) { snprintf(b, (size_t)n, "%s", i < song.tr.n ? song.tr[i].name : "＋ 新しいトラック"); return; } if (menu == M_ESNAP) { snprintf(b, (size_t)n, "%s", kSnapN[i]); return; } if (menu == M_PARAM) snprintf(b, (size_t)n, "%s", kParams[menuParam].labels[i]); else if (menu == M_PRESET) snprintf(b, (size_t)n, "%s", kPresets[i].name); else if (i == 0) snprintf(b, (size_t)n, "%s", menu == M_MIN ? "すべて受ける" : "使わない"); else pl.midiName(pl.ctx, menu == M_MOUT, i - 1, b, n); }
-    int menuCur() { return menu == M_ETRACK ? eTr : menu == M_ESNAP ? eSnap : menu == M_PARAM ? (int)(P(menuParam) + .5f) : menu == M_PRESET ? preset : menu == M_MIN ? midiIn : midiOut; }
+    int menuCount() { switch (menu) { case M_PARAM: return kParams[menuParam].steps + 1; case M_PRESET: return kPresetCount; case M_MIN: return 1 + (pl.midiCount ? pl.midiCount(pl.ctx, false) : 0); case M_MOUT: return 1 + (pl.midiCount ? pl.midiCount(pl.ctx, true) : 0); case M_ETRACK: return song.tr.n + (song.tr.n < kMaxTracks); case M_ESNAP: return 9; case M_DEV: return DV_COUNT + 1; default: return 0; } }
+    void devText(int i, char* b, int n) { if (i == 1) snprintf(b, (size_t)n, "使わない"); else if (i >= 2) snprintf(b, (size_t)n, "%s", kDevNames[i - 1]); else { int k = 0, f = 0; for (int d = 1; d < DV_COUNT; d++) if (core->devFound >> d & 1) { k++; if (!f) f = d; } if (!k) snprintf(b, (size_t)n, "自動"); else if (k == 1) snprintf(b, (size_t)n, "自動：%s", kDevNames[f]); else snprintf(b, (size_t)n, "自動：%s ほか%d台", kDevNames[f], k - 1); } }
+    void menuText(int i, char* b, int n) { if (menu == M_DEV) { devText(i, b, n); return; } if (menu == M_ETRACK) { snprintf(b, (size_t)n, "%s", i < song.tr.n ? song.tr[i].name : "＋ 新しいトラック"); return; } if (menu == M_ESNAP) { snprintf(b, (size_t)n, "%s", kSnapN[i]); return; } if (menu == M_PARAM) snprintf(b, (size_t)n, "%s", kParams[menuParam].labels[i]); else if (menu == M_PRESET) snprintf(b, (size_t)n, "%s", kPresets[i].name); else if (i == 0) snprintf(b, (size_t)n, "%s", menu == M_MIN ? "すべて受ける" : "使わない"); else pl.midiName(pl.ctx, menu == M_MOUT, i - 1, b, n); }
+    int menuCur() { return menu == M_DEV ? core->devSel : menu == M_ETRACK ? eTr : menu == M_ESNAP ? eSnap : menu == M_PARAM ? (int)(P(menuParam) + .5f) : menu == M_PRESET ? preset : menu == M_MIN ? midiIn : midiOut; }
     void drawMenu() {
         zones.clear(); cv.rect(0, 0, W, H, solid(0x88061214)); zone(0, 0, W, H, Z_POPBG); char b[128];
         if (menu == M_BPM) { float w = 270, h = 330, x = (W - w) / 2, y = (H - h) / 2, bw = (w - 50) / 3; cv.rrect(x, y, w, h, 12, solid(T_PANEL)); zone(x, y, w, h, Z_NONE); txt("テンポ（BPM 20〜400）", x + 18, y + 24, 14, T_SUB); cv.rrect(x + 15, y + 42, w - 30, 40, 7, solid(T_DARK));
@@ -272,7 +284,7 @@ struct App {
     void syncType() { float t = pads[sel].type; if (P(P_CHORDTYPE) != t) setPOnce(P_CHORDTYPE, t); }
     void padOff() { send(mk(C_CHORDOFF, 0, 0, 0, 0, 9000)); padLit = -1; dirty = true; }
     void moveTo(int id, float x, float y) {
-        if (id < 0 || id >= 10 || !ptr[id].on) return; x /= ctl; y /= ctl; hx = x; hy = y; Ptr& p = ptr[id]; float ox = p.x; p.x = x; p.y = y; if (fabsf(x - p.x0) + fabsf(y - p.y0) > 6) p.moved = true; dirty = true;
+        if (id < 0 || id >= 10 || !ptr[id].on) return; x /= ctl; y /= ctl; hx = x; hy = y; Ptr& p = ptr[id]; float ox = p.x; p.x = x; p.y = y; if (fabsf(x - p.x0) + fabsf(y - p.y0) > 6) p.moved = true; dirty = true; if (p.moved && p.z.t == Z_BTN && p.z.a == A_SMID && pl.dragFile) { p.on = false; dragMidi(); return; }
         switch (p.z.t) {
         case Z_EGRID: case Z_EKEYS: case Z_ERULER: case Z_EBAR: case Z_EVEL: editMove(id, p, ox); break;
         case Z_KNOB: { const ParamDef& d = kParams[p.z.a]; float n = p.z.b ? clampv((x - p.z.x) / p.z.w, 0.f, 1.f) : clampv(p.v0 + (p.y0 - y + (x - p.x0) * .5f) / 170.f, 0.f, 1.f); float v = d.lo + n * (d.hi - d.lo); if (d.steps) v = floorf(v + .5f); if (v != P(p.z.a)) setP(p.z.a, v); break; }
@@ -295,7 +307,7 @@ struct App {
         case Z_BTN: if (in) action(p.z.a, p.z.b, p.z); break;
         default: break; } }
     void wheel(float x, float y, float d) { x /= ctl; y /= ctl; int k = hit(x, y); if (k < 0) return; Zone z = zones[k]; if (edit && menu == M_NONE && (z.t == Z_EGRID || z.t == Z_EKEYS || z.t == Z_EBAR || z.t == Z_ERULER)) { if (z.t == Z_EGRID || z.t == Z_EKEYS) eTop += d * 3; else eX -= d * PPQ * 80 / eZoom; clampView(); dirty = true; return; } if (z.t == Z_KNOB) { const ParamDef& q = kParams[z.a]; float v = q.steps ? P(z.a) + (d > 0 ? 1 : -1) : P(z.a) + d * (q.hi - q.lo) * .02f; setPOnce(z.a, clampv(v, q.lo, q.hi)); } else if (z.t == Z_TEMPO && !clockIn) setTempo(tempo + (d > 0 ? 1 : -1)); else if (tab == 2) { trScroll += d > 0 ? -1 : 1; dirty = true; } }
-    void pick(int i) { if (menu == M_ETRACK) { if (i >= song.tr.n) newTrack(); else eTr = i; loadEdit(); scrollToNotes(); menu = M_NONE; return; } if (menu == M_ESNAP) { eSnap = i; menu = M_NONE; return; } if (menu == M_PARAM) setPOnce(menuParam, (float)i); else if (menu == M_PRESET) usePreset(i); else if (menu == M_MIN) { midiIn = i; if (pl.midiSelect) pl.midiSelect(pl.ctx, false, i - 1); } else if (menu == M_MOUT) { midiOut = i; if (pl.midiSelect) pl.midiSelect(pl.ctx, true, i - 1); } menu = M_NONE; }
+    void pick(int i) { if (menu == M_ETRACK) { if (i >= song.tr.n) newTrack(); else eTr = i; loadEdit(); scrollToNotes(); menu = M_NONE; return; } if (menu == M_ESNAP) { eSnap = i; menu = M_NONE; return; } if (menu == M_DEV) { __atomic_store_n(&core->devSel, i, __ATOMIC_RELAXED); menu = M_NONE; return; } if (menu == M_PARAM) setPOnce(menuParam, (float)i); else if (menu == M_PRESET) usePreset(i); else if (menu == M_MIN) { midiIn = i; if (pl.midiSelect) pl.midiSelect(pl.ctx, false, i - 1); } else if (menu == M_MOUT) { midiOut = i; if (pl.midiSelect) pl.midiSelect(pl.ctx, true, i - 1); } menu = M_NONE; }
     void usePreset(int i) { preset = i; float t[P_COUNT]; for (int k = 0; k < P_COUNT; k++) t[k] = P(k); applyPreset(i, t); for (int k = 0; k < P_COUNT; k++) if (t[k] != P(k)) setPOnce(k, t[k]); }
     void togglePlay() { if (core->dispPlay) { stopAll(); } else { core->wantLoop = loop; core->metro = metro; if (empty() && !metro) { toast("再生する曲がありません"); return; } send(mk(C_PLAY, empty())); } }
     void stopAll() { send(mk(C_STOP)); if (recOn) { recOnPending(); } }
@@ -358,6 +370,6 @@ struct App {
         else if (!strncmp(a, "param/", 6)) for (int p = 0; p < P_COUNT; p++) if (!strcmp(a + 6, kParams[p].key)) storef(core->e.p[p], clampv(kParams[p].steps ? floorf(v[0] + .5f) : v[0], kParams[p].lo, kParams[p].hi)); }
     static int oscOutMsg(const OutMsg& m, unsigned char* b) { int h = m.st & 0xF0, n = 0; const char* a; float v1 = m.d1, v2 = m.d2 / 127.f; int nv = 2; if (h == 0x90 && m.d2) a = "/sitar/note"; else if (h == 0x80 || h == 0x90) { a = "/sitar/noteoff"; nv = 1; } else if (h == 0xE0) { a = "/sitar/bend"; v1 = ((m.d2 << 7 | m.d1) - 8192) / 8192.f * 12; nv = 1; } else return 0;
         memcpy(b, a, strlen(a)); n = (int)strlen(a); pad4(b, n); b[n++] = ','; b[n++] = h == 0xE0 ? 'f' : 'i'; if (nv == 2) b[n++] = 'f'; pad4(b, n); auto be = [&](unsigned u) { for (int k = 24; k >= 0; k -= 8) b[n++] = (unsigned char)(u >> k); }; unsigned u; if (h == 0xE0) { memcpy(&u, &v1, 4); be(u); } else be((unsigned)m.d1); if (nv == 2) { memcpy(&u, &v2, 4); be(u); } return n; }
-    void gotMidi(const unsigned char* m, int n) { if (!n) return; if (m[0] < 0xF0) midiT = now; if (m[0] >= 0xF8) { core->midi.push(mk(C_MIDI, m[0])); return; } if (m[0] < 0x80 || m[0] >= 0xF0) return; core->midi.push(mk(C_MIDI, m[0], n > 1 ? m[1] & 127 : 0, n > 2 ? m[2] & 127 : 0)); int h = m[0] & 0xF0; if (h == 0x90) snprintf(lastMsg, sizeof lastMsg, "MIDI 音 %s%d", kNoteNames[(m[1] & 127) % 12], (m[1] & 127) / 12 - 1); else snprintf(lastMsg, sizeof lastMsg, "MIDI %02X %d %d", m[0], n > 1 ? m[1] : 0, n > 2 ? m[2] : 0); dirty = true; }
+    void gotMidi(const unsigned char* m, int n, int dev = 0) { if (!n) return; if (m[0] < 0xF0) midiT = now; if (m[0] >= 0xF8) { core->midi.push(mk(C_MIDI, m[0])); return; } if (m[0] < 0x80 || m[0] >= 0xF0) return; core->midi.push(mk(C_MIDI, m[0], n > 1 ? m[1] & 127 : 0, n > 2 ? m[2] & 127 : 0, 0, dev)); int h = m[0] & 0xF0; if (h == 0x90) snprintf(lastMsg, sizeof lastMsg, "MIDI 音 %s%d", kNoteNames[(m[1] & 127) % 12], (m[1] & 127) / 12 - 1); else snprintf(lastMsg, sizeof lastMsg, "MIDI %02X %d %d", m[0], n > 1 ? m[1] : 0, n > 2 ? m[2] : 0); dirty = true; }
 };
 } // namespace st

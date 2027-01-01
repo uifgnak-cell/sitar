@@ -22,6 +22,7 @@ F(void, init)(JNIEnv* e, jclass, jclass act, jbyteArray stt) {
     p.midiCount = [](void*, bool o) { return (int)E()->CallStaticIntMethod(cls, mCount_, (jboolean)o); };
     p.midiName = [](void*, bool o, int i, char* b, int n) { JNIEnv* e = E(); copyStr(e, (jbyteArray)e->CallStaticObjectMethod(cls, mName_, (jboolean)o, i), b, n); };
     p.midiSelect = [](void*, bool o, int i) { E()->CallStaticVoidMethod(cls, mSel, (jboolean)o, i); };
+    p.devScan = [](void*) { int m = 0; char b[160]; JNIEnv* e = E(); for (int i = 0, n = (int)e->CallStaticIntMethod(cls, mCount_, (jboolean)false); i < n; i++) { copyStr(e, (jbyteArray)e->CallStaticObjectMethod(cls, mName_, (jboolean)false, i), b, sizeof b); m |= 1 << st::devOf(b); } return m & ~1; };
     p.netConfig = [](void*) { E()->CallStaticVoidMethod(cls, mNet); };
     p.localIp = [](void*, char* b, int n) { JNIEnv* e = E(); copyStr(e, (jbyteArray)e->CallStaticObjectMethod(cls, mIp), b, n); };
     app = new App(core, p); app->keysView = false; if (stt) { int n = e->GetArrayLength(stt); jbyte* d = e->GetByteArrayElements(stt, nullptr); app->loadState((unsigned char*)d, n); e->ReleaseByteArrayElements(stt, d, JNI_ABORT); core->followHost = false; } }
@@ -37,7 +38,8 @@ F(void, touch)(JNIEnv*, jclass, jint kind, jint id, jfloat x, jfloat y) { if (ki
 F(jbyteArray, state)(JNIEnv* e, jclass) { app->stopRec(); Vec<unsigned char> o; app->saveState(o); return bytes(e, o.d, o.n); }
 F(void, opened)(JNIEnv* e, jclass, jbyteArray d, jbyteArray nm) { char b[200]; int l = tmin((int)e->GetArrayLength(nm), 199); e->GetByteArrayRegion(nm, 0, l, (jbyte*)b); b[l] = 0; int n = e->GetArrayLength(d); jbyte* p = e->GetByteArrayElements(d, nullptr); app->fileOpened((unsigned char*)p, n, b); e->ReleaseByteArrayElements(d, p, JNI_ABORT); }
 F(void, toast)(JNIEnv* e, jclass, jbyteArray s) { char b[160]; int l = tmin((int)e->GetArrayLength(s), 159); e->GetByteArrayRegion(s, 0, l, (jbyte*)b); b[l] = 0; app->toast(b); }
-F(void, midi)(JNIEnv*, jclass, jint a, jint b, jint c, jint n) { unsigned char m[3] = {(unsigned char)a, (unsigned char)b, (unsigned char)c}; app->gotMidi(m, n); }
+F(void, midi)(JNIEnv*, jclass, jint a, jint b, jint c, jint n, jint dev) { unsigned char m[3] = {(unsigned char)a, (unsigned char)b, (unsigned char)c}; app->gotMidi(m, n, dev); }
+F(jint, devOf)(JNIEnv* e, jclass, jbyteArray s) { char b[160]; int l = tmin((int)e->GetArrayLength(s), 159); e->GetByteArrayRegion(s, 0, l, (jbyte*)b); b[l] = 0; return st::devOf(b); }
 F(void, osc)(JNIEnv* e, jclass, jbyteArray d, jint n) { unsigned char b[4096]; n = tmin((int)n, 4096); e->GetByteArrayRegion(d, 0, n, (jbyte*)b); app->oscIn_(b, n); }
 F(void, sendOut)(JNIEnv*, jclass, jboolean on) { core->sendOut = on; }
 // 0: なし。戻り値は st | d1<<8 | d2<<16、osc には送信用パケット(先頭 1 バイトが長さ)

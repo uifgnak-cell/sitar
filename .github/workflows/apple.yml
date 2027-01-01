@@ -4,7 +4,7 @@ permissions: { contents: read }
 concurrency: { group: mac, cancel-in-progress: true }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }   # Apple シリコン。Intel (macos-15-intel) は 057e18b で検証済み
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-15-intel] } }   # 前の 2 つが Apple シリコン。混雑に備えて複数
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +16,7 @@ jobs:
           mkdir -p out; for f in font_body font_head; do clang -c assets/$f.c -o out/$f.o; done
           clang++ -O2 -std=c++17 -w -include utility -include initializer_list -include time.h tests/core.cpp -o out/t_core && out/t_core
           clang++ -O2 -std=c++17 -w tests/edit.cpp out/font_*.o -o out/t_edit && out/t_edit 1100 580 0 ed && out/t_edit 2400 1080 1 em
+          clang++ -O2 -std=c++17 -w tests/novation.cpp out/font_*.o -o out/t_nov && out/t_nov 1100 580 0 a && out/t_nov 1100 580 1 p
       - run: apple/build-mac.sh
       - run: apple/build-dmg.sh
       - name: VST3 の公式検証

@@ -5,7 +5,7 @@ set -uo pipefail; cd "$(dirname "$0")/.."; THIRD=${THIRD:-$PWD/third}; S=$THIRD/
 A="-arch arm64 -arch x86_64 -mmacosx-version-min=11.0"; F="$A -O3 -ffast-math -std=c++17 -w -fvisibility=hidden -DNDEBUG -DRELEASE=1 -I$S -I$THIRD/miniaudio"
 # cc_all 出力先の頭 フラグ ファイル... : 4 つずつ並行してコンパイル
 cc_all() { local out=$1 fl=$2 r=0 f p pids=""; shift 2; for f in "$@"; do clang++ $fl -c "$f" -o "$out$(basename "$(dirname "$f")")_$(basename "$f").o" & pids="$pids $!"; if [ $(echo $pids | wc -w) -ge 4 ]; then for p in $pids; do wait $p || r=1; done; pids=""; fi; done; for p in $pids; do wait $p || r=1; done; return $r; }
-FW="-framework Cocoa -framework QuartzCore -framework CoreFoundation"
+FW="-framework Cocoa -framework QuartzCore -framework CoreFoundation -framework CoreMIDI"
 for f in font_body font_head; do clang $A -O1 -c assets/$f.c -o $B/$f.o || exit 1; done
 SDK=""; for f in $(sed -n 's/^SDK="\(.*\)"$/\1/p' build.sh); do SDK="$SDK $S/$f"; done
 

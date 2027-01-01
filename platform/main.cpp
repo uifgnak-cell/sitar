@@ -34,6 +34,9 @@ typedef int Sock;
 #define MA_NO_ENGINE
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
+#if defined(_WIN32) || defined(__APPLE__)
+#include "devscan.h"
+#endif
 using namespace st;
 
 static Core* core; static App* app; static Files files; static std::mutex midiMu; static std::atomic<bool> quit{false};
@@ -51,8 +54,8 @@ static void audioCb(ma_device* d, void* out, const void*, ma_uint32 n) {
 // ---- MIDI ----
 #ifdef _WIN32
 static std::vector<HMIDIIN> ins; static HMIDIOUT hout = nullptr; static std::mutex outMu; static int inSel = -1; static UINT inCount = 0;
-static void CALLBACK midiCb(HMIDIIN, UINT m, DWORD_PTR, DWORD_PTR p1, DWORD_PTR) { if (m == MIM_DATA) { unsigned char b[3] = {(unsigned char)p1, (unsigned char)(p1 >> 8), (unsigned char)(p1 >> 16)}; std::lock_guard<std::mutex> l(midiMu); app->gotMidi(b, 3); } }
-static void openIns() { for (HMIDIIN h : ins) { midiInStop(h); midiInClose(h); } ins.clear(); inCount = midiInGetNumDevs(); for (UINT i = 0; i < inCount; i++) if (inSel < 0 || inSel == (int)i) { HMIDIIN h; if (midiInOpen(&h, i, (DWORD_PTR)midiCb, 0, CALLBACK_FUNCTION) == MMSYSERR_NOERROR) { midiInStart(h); ins.push_back(h); } } }
+static void CALLBACK midiCb(HMIDIIN, UINT m, DWORD_PTR dv, DWORD_PTR p1, DWORD_PTR) { if (m == MIM_DATA) { unsigned char b[3] = {(unsigned char)p1, (unsigned char)(p1 >> 8), (unsigned char)(p1 >> 16)}; std::lock_guard<std::mutex> l(midiMu); app->gotMidi(b, 3, (int)dv); } }
+static void openIns() { for (HMIDIIN h : ins) { midiInStop(h); midiInClose(h); } ins.clear(); inCount = midiInGetNumDevs(); for (UINT i = 0; i < inCount; i++) if (inSel < 0 || inSel == (int)i) { HMIDIIN h; MIDIINCAPSW c; int dv = midiInGetDevCapsW(i, &c, sizeof c) == MMSYSERR_NOERROR ? devOf(utf8(c.szPname).c_str()) : 0; if (midiInOpen(&h, i, (DWORD_PTR)midiCb, (DWORD_PTR)dv, CALLBACK_FUNCTION) == MMSYSERR_NOERROR) { midiInStart(h); ins.push_back(h); } } }
 static int mCount(void*, bool out) { return (int)(out ? midiOutGetNumDevs() : midiInGetNumDevs()); }
 static void mName(void*, bool out, int i, char* b, int n) { std::string s; if (out) { MIDIOUTCAPSW c; if (midiOutGetDevCapsW((UINT)i, &c, sizeof c) == MMSYSERR_NOERROR) s = utf8(c.szPname); } else { MIDIINCAPSW c; if (midiInGetDevCapsW((UINT)i, &c, sizeof c) == MMSYSERR_NOERROR) s = utf8(c.szPname); } snprintf(b, (size_t)n, "%s", s.c_str()); }
 static void mSelect(void*, bool out, int i) { if (out) { std::lock_guard<std::mutex> l(outMu); if (hout) { midiOutReset(hout); midiOutClose(hout); hout = nullptr; } if (i >= 0 && midiOutOpen(&hout, (UINT)i, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) { hout = nullptr; app->midiOut = 0; app->toast("MIDI出力を開けませんでした"); } } else { inSel = i; openIns(); } }
@@ -65,8 +68,11 @@ static void midiStart() { openIns(); } static void midiPoll() {} static void mid
 #include "midi_apple.h"
 #else
 struct Port { int c, p; std::string name; };
-static snd_seq_t* seq = nullptr; static int pin = -1, pout = -1, inSel = -1, outSel = -1; static Port curOut{-1, -1, ""}; static std::mutex seqMu; static unsigned lastHash = 0;
-static std::vector<Port> ports(bool out) { std::vector<Port> v; if (!seq) return v; std::lock_guard<std::mutex> l(seqMu); snd_seq_client_info_t* ci; snd_seq_port_info_t* pi; snd_seq_client_info_alloca(&ci); snd_seq_port_info_alloca(&pi); snd_seq_client_info_set_client(ci, -1); unsigned need = out ? SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE : SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ; while (snd_seq_query_next_client(seq, ci) >= 0) { int c = snd_seq_client_info_get_client(ci); if (c == 0 || c == snd_seq_client_id(seq)) continue; snd_seq_port_info_set_client(pi, c); snd_seq_port_info_set_port(pi, -1); while (snd_seq_query_next_port(seq, pi) >= 0) if ((snd_seq_port_info_get_capability(pi) & need) == need) v.push_back({c, snd_seq_port_info_get_port(pi), snd_seq_port_info_get_name(pi)}); } return v; }
+static snd_seq_t* seq = nullptr; static int pin = -1, pout = -1, inSel = -1, outSel = -1; static Port curOut{-1, -1, ""}; static std::mutex seqMu; static std::atomic<int> cdev[256];   // クライアント番号 → 機種
+ static unsigned lastHash = 0;
+static std::vector<Port> ports(bool out) { std::vector<Port> v; if (!seq) return v; std::lock_guard<std::mutex> l(seqMu); snd_seq_client_info_t* ci; snd_seq_port_info_t* pi; snd_seq_client_info_alloca(&ci); snd_seq_port_info_alloca(&pi); snd_seq_client_info_set_client(ci, -1); unsigned need = out ? SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE : SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ; while (snd_seq_query_next_client(seq, ci) >= 0) { int c = snd_seq_client_info_get_client(ci); if (c == 0 || c == snd_seq_client_id(seq)) continue; snd_seq_port_info_set_client(pi, c); snd_seq_port_info_set_port(pi, -1); while (snd_seq_query_next_port(seq, pi) >= 0) if ((snd_seq_port_info_get_capability(pi) & need) == need) v.push_back({c, snd_seq_port_info_get_port(pi), snd_seq_port_info_get_name(pi)}); int dv = devOf(snd_seq_client_info_get_name(ci)); if (!out) for (auto& q : v) if (q.c == c && !dv) dv = devOf(q.name.c_str()); if (!out && c >= 0 && c < 256) cdev[c] = dv; } return v; }
+static int seqScan(void*) { int m = 0; for (auto& p : ports(false)) if (p.c >= 0 && p.c < 256) m |= 1 << cdev[p.c]; return m & ~1; }
+
 static void openIns() { auto v = ports(false); for (size_t i = 0; i < v.size(); i++) { bool on = inSel < 0 ? v[i].name.find("Midi Through") == std::string::npos : inSel == (int)i; std::lock_guard<std::mutex> l(seqMu); if (on) snd_seq_connect_from(seq, pin, v[i].c, v[i].p); else snd_seq_disconnect_from(seq, pin, v[i].c, v[i].p); } }
 static int mCount(void*, bool out) { return (int)ports(out).size(); }
 static void mName(void*, bool out, int i, char* b, int n) { auto v = ports(out); snprintf(b, (size_t)n, "%s", i < (int)v.size() ? v[(size_t)i].name.c_str() : ""); }
@@ -76,7 +82,7 @@ static std::vector<std::string> inNames() { std::vector<std::string> v; for (aut
 static bool midiOutOn() { return seq != nullptr; }   // 仮想ポートは常に出しておく
 static void midiHotplug() { unsigned h = 0; for (auto& p : ports(false)) h = h * 31 + (unsigned)(p.c * 100 + p.p + 1); if (h != lastHash) { lastHash = h; if (inSel < 0) openIns(); } }
 static void midiStart() { if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) { seq = nullptr; return; } snd_seq_set_client_name(seq, "Sitar"); pin = snd_seq_create_simple_port(seq, "入力", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE, SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION | SND_SEQ_PORT_TYPE_SYNTHESIZER); pout = snd_seq_create_simple_port(seq, "出力", SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ, SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION); }
-static void midiPoll() { if (!seq) return; for (int k = 0; k < 256; k++) { unsigned char b[3]; int n = 0; { std::lock_guard<std::mutex> l(seqMu); snd_seq_event_t* e; if (snd_seq_event_input(seq, &e) < 0 || !e) return; auto c = (unsigned char)e->data.note.channel; switch (e->type) { case SND_SEQ_EVENT_NOTEON: b[0] = 0x90 | c; b[1] = e->data.note.note; b[2] = e->data.note.velocity; n = 3; break; case SND_SEQ_EVENT_NOTEOFF: b[0] = 0x80 | c; b[1] = e->data.note.note; b[2] = 0; n = 3; break; case SND_SEQ_EVENT_CONTROLLER: b[0] = 0xB0 | (e->data.control.channel & 15); b[1] = e->data.control.param & 127; b[2] = e->data.control.value & 127; n = 3; break; case SND_SEQ_EVENT_PITCHBEND: { int v = e->data.control.value + 8192; b[0] = 0xE0 | (e->data.control.channel & 15); b[1] = v & 127; b[2] = (v >> 7) & 127; n = 3; break; } case SND_SEQ_EVENT_CLOCK: b[0] = 0xF8; n = 1; break; case SND_SEQ_EVENT_START: b[0] = 0xFA; n = 1; break; case SND_SEQ_EVENT_CONTINUE: b[0] = 0xFB; n = 1; break; case SND_SEQ_EVENT_STOP: b[0] = 0xFC; n = 1; break; default: break; } } if (n) app->gotMidi(b, n); } }
+static void midiPoll() { if (!seq) return; for (int k = 0; k < 256; k++) { unsigned char b[3]; int n = 0, src = 0; { std::lock_guard<std::mutex> l(seqMu); snd_seq_event_t* e; if (snd_seq_event_input(seq, &e) < 0 || !e) return; src = e->source.client; auto c = (unsigned char)e->data.note.channel; switch (e->type) { case SND_SEQ_EVENT_NOTEON: b[0] = 0x90 | c; b[1] = e->data.note.note; b[2] = e->data.note.velocity; n = 3; break; case SND_SEQ_EVENT_NOTEOFF: b[0] = 0x80 | c; b[1] = e->data.note.note; b[2] = 0; n = 3; break; case SND_SEQ_EVENT_CONTROLLER: b[0] = 0xB0 | (e->data.control.channel & 15); b[1] = e->data.control.param & 127; b[2] = e->data.control.value & 127; n = 3; break; case SND_SEQ_EVENT_PITCHBEND: { int v = e->data.control.value + 8192; b[0] = 0xE0 | (e->data.control.channel & 15); b[1] = v & 127; b[2] = (v >> 7) & 127; n = 3; break; } case SND_SEQ_EVENT_CLOCK: b[0] = 0xF8; n = 1; break; case SND_SEQ_EVENT_START: b[0] = 0xFA; n = 1; break; case SND_SEQ_EVENT_CONTINUE: b[0] = 0xFB; n = 1; break; case SND_SEQ_EVENT_STOP: b[0] = 0xFC; n = 1; break; default: break; } } if (n) app->gotMidi(b, n, cdev[src & 255]); } }
 static void midiStop() { if (seq) snd_seq_close(seq); seq = nullptr; }
 #endif
 
@@ -117,7 +123,16 @@ static bool openAudio() { ma_device_config c = ma_device_config_init(ma_device_t
     if (ma_device_init(nullptr, &c, &dev) != MA_SUCCESS) return false; core->e.prepare((float)dev.sampleRate); if (ma_device_start(&dev) != MA_SUCCESS) { ma_device_uninit(&dev); return false; } return true; }
 static void saveCfg() { Vec<unsigned char> o; app->saveState(o); std::string cp = cfgPath(); if (!cp.empty()) writeAll(cp, o.d, (size_t)o.n); }
 static void startApp() {
-    core = new Core; core->followHost = false; Plat p; p.ctx = &files; p.openFile = Files::cOpen; p.saveFile = Files::cSave; p.midiCount = mCount; p.midiName = mName; p.midiSelect = mSelect; p.netConfig = netCfg; p.localIp = localIp; p.nowMs = nowMs; app = new App(core, p); files.app = app;
+    core = new Core; core->followHost = false; Plat p; p.ctx = &files; p.openFile = Files::cOpen; p.saveFile = Files::cSave; p.midiCount = mCount; p.midiName = mName; p.midiSelect = mSelect; p.netConfig = netCfg; p.localIp = localIp; p.nowMs = nowMs;
+#if defined(_WIN32) || defined(__APPLE__)
+    p.devScan = devScanOs;
+#else
+    p.devScan = seqScan;
+#endif
+#ifdef _WIN32
+    p.dragFile = [](void* c, const char* n, const unsigned char* d, int l) { return dragOut((Files*)c, n, d, l); };
+#endif
+    app = new App(core, p); files.app = app;
     std::vector<unsigned char> stv; if (readAll(cfgPath(), stv, 256u << 20)) app->loadState(stv.data(), (int)stv.size()); core->followHost = false;
     audioOk = openAudio(); app->now = nowMs(); if (!audioOk) app->toast("音声の出力先が見つかりません");
     midiStart(); ioTh = std::thread(ioThread); }

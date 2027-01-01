@@ -1,9 +1,10 @@
 #pragma once
 #include "io_common.h"
+#include "dnd_win.h"
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace st {
 struct View {
-    App* app = nullptr; HWND wnd = nullptr; std::vector<Col> px; int w = 0, h = 0; void (*onTick)(void*) = nullptr; void* ud = nullptr; bool child = false, first = true; void (*onClose)() = nullptr; Files* files = nullptr;
+    App* app = nullptr; HWND wnd = nullptr; std::vector<Col> px; int w = 0, h = 0; void (*onTick)(void*) = nullptr; void* ud = nullptr; bool child = false, first = true; void (*onClose)() = nullptr; Files* files = nullptr; DropIn* din = nullptr; bool ole = false;
     static LRESULT CALLBACK proc(HWND hw, UINT m, WPARAM wp, LPARAM lp) {
         View* v = (View*)GetWindowLongPtrW(hw, GWLP_USERDATA);
         if (m == WM_NCCREATE) { SetWindowLongPtrW(hw, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)lp)->lpCreateParams); return DefWindowProcW(hw, m, wp, lp); }
@@ -28,8 +29,8 @@ struct View {
     bool create(void* parent, int W, int H, const wchar_t* title) {
         HINSTANCE hi = (HINSTANCE)&__ImageBase; wchar_t cls[64]; swprintf(cls, 64, L"SitarOngenView%p", (void*)hi); WNDCLASSEXW wc; memset(&wc, 0, sizeof wc); wc.cbSize = sizeof wc; wc.style = CS_DBLCLKS; wc.lpfnWndProc = proc; wc.hInstance = hi; wc.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); wc.hIcon = LoadIconW(hi, MAKEINTRESOURCEW(1)); wc.lpszClassName = cls; RegisterClassExW(&wc);
         child = parent != nullptr; RECT r = {0, 0, W, H}; DWORD stl = child ? WS_CHILD | WS_VISIBLE : WS_OVERLAPPEDWINDOW; if (!child) AdjustWindowRect(&r, stl, FALSE);
-        wnd = CreateWindowExW(child ? 0 : WS_EX_ACCEPTFILES, cls, title, stl, child ? 0 : CW_USEDEFAULT, child ? 0 : CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, (HWND)parent, nullptr, hi, this); if (!wnd) return false; if (files) files->owner = wnd; SetTimer(wnd, 1, 16, nullptr); if (!child) ShowWindow(wnd, SW_SHOW); return true; }
+        wnd = CreateWindowExW(child ? 0 : WS_EX_ACCEPTFILES, cls, title, stl, child ? 0 : CW_USEDEFAULT, child ? 0 : CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, (HWND)parent, nullptr, hi, this); if (!wnd) return false; if (files) files->owner = wnd; if (child && files) { ole = SUCCEEDED(OleInitialize(nullptr)); din = new DropIn(files); if (RegisterDragDrop(wnd, din) != S_OK) { din->Release(); din = nullptr; } } SetTimer(wnd, 1, 16, nullptr); if (!child) ShowWindow(wnd, SW_SHOW); return true; }
     void resize(int W, int H) { if (wnd) SetWindowPos(wnd, nullptr, 0, 0, W, H, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
-    void destroy() { if (wnd) { HWND k = wnd; wnd = nullptr; if (files) files->owner = nullptr; DestroyWindow(k); } }
+    void destroy() { if (wnd) { HWND k = wnd; wnd = nullptr; if (files) files->owner = nullptr; if (din) { RevokeDragDrop(k); din->Release(); din = nullptr; } DestroyWindow(k); if (ole) OleUninitialize(); ole = false; } }
 };
 } // namespace st
